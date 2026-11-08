@@ -133,6 +133,16 @@ builder.Services.AddSingleton<InvoiceManager.Services.TaxEngine.ITaxFormRegistry
 builder.Services.AddSingleton<InvoiceManager.Services.TaxEngine.ITaxExpressionEvaluator, InvoiceManager.Services.TaxEngine.TaxExpressionEvaluator>();
 builder.Services.AddScoped<ITaxDeclarationService, TaxDeclarationService>();
 builder.Services.AddScoped<InvoiceManager.Services.Household.IHouseholdBusinessService, InvoiceManager.Services.Household.HouseholdBusinessService>();
+// 10 Engines Nghiệp vụ Hộ kinh doanh (Master Specification 2026 - Thông tư 152/2025/TT-BTC)
+builder.Services.AddScoped<InvoiceManager.Services.Household.Engines.IHouseholdVATEngine, InvoiceManager.Services.Household.Engines.HouseholdVATEngine>();
+builder.Services.AddScoped<InvoiceManager.Services.Household.Engines.IHouseholdPITEngine, InvoiceManager.Services.Household.Engines.HouseholdPITEngine>();
+builder.Services.AddScoped<InvoiceManager.Services.Household.Engines.IHouseholdTaxClassificationEngine, InvoiceManager.Services.Household.Engines.HouseholdTaxClassificationEngine>();
+builder.Services.AddScoped<InvoiceManager.Services.Household.Engines.IHouseholdRevenueEngine, InvoiceManager.Services.Household.Engines.HouseholdRevenueEngine>();
+builder.Services.AddScoped<InvoiceManager.Services.Household.Engines.IHouseholdExpenseEngine, InvoiceManager.Services.Household.Engines.HouseholdExpenseEngine>();
+builder.Services.AddScoped<InvoiceManager.Services.Household.Engines.IHouseholdInventoryEngine, InvoiceManager.Services.Household.Engines.HouseholdInventoryEngine>();
+builder.Services.AddScoped<InvoiceManager.Services.Household.Engines.IHouseholdAccountingEngine, InvoiceManager.Services.Household.Engines.HouseholdAccountingEngine>();
+builder.Services.AddScoped<InvoiceManager.Services.Household.Engines.IHouseholdDeclarationEngine, InvoiceManager.Services.Household.Engines.HouseholdDeclarationEngine>();
+builder.Services.AddScoped<InvoiceManager.Services.Household.Engines.IHouseholdTaxSubmissionEngine, InvoiceManager.Services.Household.Engines.HouseholdTaxSubmissionEngine>();
 builder.Services.AddScoped<ISyncService, SyncService>();
 builder.Services.AddScoped<InvoiceAutoSyncJob>();
 

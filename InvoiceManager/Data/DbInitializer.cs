@@ -1023,6 +1023,192 @@ CREATE TABLE [HouseholdGroupChangeLogs] (
     [CreatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
     CONSTRAINT [FK_HouseholdGroupChangeLogs_HouseholdBusinessProfiles] FOREIGN KEY ([HouseholdProfileId]) REFERENCES [HouseholdBusinessProfiles]([Id]) ON DELETE CASCADE
 );
+
+-- Mở rộng các bảng cho MASTER SPECIFICATION 2026 (TT 152/2025/TT-BTC)
+IF COL_LENGTH('HouseholdBusinessProfiles', 'BusinessStatus') IS NULL
+    ALTER TABLE [HouseholdBusinessProfiles] ADD [BusinessStatus] nvarchar(30) NOT NULL DEFAULT 'Active';
+IF COL_LENGTH('HouseholdBusinessProfiles', 'HasECommerce') IS NULL
+    ALTER TABLE [HouseholdBusinessProfiles] ADD [HasECommerce] bit NOT NULL DEFAULT 0;
+IF COL_LENGTH('HouseholdBusinessProfiles', 'HasThirdPartyWithholding') IS NULL
+    ALTER TABLE [HouseholdBusinessProfiles] ADD [HasThirdPartyWithholding] bit NOT NULL DEFAULT 0;
+IF COL_LENGTH('HouseholdBusinessProfiles', 'DeductionThresholdAnnual') IS NULL
+    ALTER TABLE [HouseholdBusinessProfiles] ADD [DeductionThresholdAnnual] decimal(18,2) NOT NULL DEFAULT 500000000;
+
+IF OBJECT_ID('HouseholdLocations', 'U') IS NULL
+CREATE TABLE [HouseholdLocations] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [HouseholdProfileId] int NOT NULL,
+    [LocationCode] nvarchar(50) NOT NULL,
+    [LocationName] nvarchar(255) NOT NULL,
+    [Address] nvarchar(255) NOT NULL,
+    [ProvinceCity] nvarchar(100) NULL,
+    [District] nvarchar(100) NULL,
+    [Ward] nvarchar(100) NULL,
+    [HeadPersonName] nvarchar(150) NULL,
+    [PhoneNumber] nvarchar(30) NULL,
+    [IsPrimary] bit NOT NULL DEFAULT 0,
+    [IsActive] bit NOT NULL DEFAULT 1,
+    [CreatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT [FK_HouseholdLocations_HouseholdBusinessProfiles] FOREIGN KEY ([HouseholdProfileId]) REFERENCES [HouseholdBusinessProfiles]([Id]) ON DELETE CASCADE
+);
+
+IF OBJECT_ID('HouseholdRevenueChannels', 'U') IS NULL
+CREATE TABLE [HouseholdRevenueChannels] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [HouseholdProfileId] int NOT NULL,
+    [LocationId] int NULL,
+    [ChannelType] nvarchar(50) NOT NULL,
+    [ChannelName] nvarchar(255) NOT NULL,
+    [AccountNumberOrShopId] nvarchar(100) NULL,
+    [IsActive] bit NOT NULL DEFAULT 1,
+    [CreatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT [FK_HouseholdRevenueChannels_HouseholdBusinessProfiles] FOREIGN KEY ([HouseholdProfileId]) REFERENCES [HouseholdBusinessProfiles]([Id]) ON DELETE CASCADE
+);
+
+IF OBJECT_ID('HouseholdRevenueEntries', 'U') IS NULL
+CREATE TABLE [HouseholdRevenueEntries] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [HouseholdProfileId] int NOT NULL,
+    [LocationId] int NULL,
+    [ChannelId] int NULL,
+    [TransactionDate] datetime2 NOT NULL,
+    [DocumentNo] nvarchar(100) NOT NULL,
+    [DocumentType] nvarchar(50) NOT NULL,
+    [IndustryCode] nvarchar(50) NOT NULL,
+    [CustomerName] nvarchar(255) NULL,
+    [CustomerTaxCode] nvarchar(20) NULL,
+    [GrossRevenue] decimal(18,2) NOT NULL DEFAULT 0,
+    [DeductionAmount] decimal(18,2) NOT NULL DEFAULT 0,
+    [TaxableRevenue] decimal(18,2) NOT NULL DEFAULT 0,
+    [VatRate] decimal(5,2) NOT NULL DEFAULT 0,
+    [VatAmount] decimal(18,2) NOT NULL DEFAULT 0,
+    [PitRate] decimal(5,2) NOT NULL DEFAULT 0,
+    [PitAmount] decimal(18,2) NOT NULL DEFAULT 0,
+    [IsFromInvoice] bit NOT NULL DEFAULT 0,
+    [InvoiceId] int NULL,
+    [DeduplicationHash] nvarchar(64) NULL,
+    [IsThirdPartyWithheld] bit NOT NULL DEFAULT 0,
+    [WithholdingPartnerName] nvarchar(255) NULL,
+    [WithholdingPartnerTaxCode] nvarchar(20) NULL,
+    [WithheldVatAmount] decimal(18,2) NOT NULL DEFAULT 0,
+    [WithheldPitAmount] decimal(18,2) NOT NULL DEFAULT 0,
+    [Note] nvarchar(500) NULL,
+    [CreatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT [FK_HouseholdRevenueEntries_HouseholdBusinessProfiles] FOREIGN KEY ([HouseholdProfileId]) REFERENCES [HouseholdBusinessProfiles]([Id]) ON DELETE CASCADE
+);
+
+IF OBJECT_ID('HouseholdExpenseItems', 'U') IS NULL
+CREATE TABLE [HouseholdExpenseItems] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [HouseholdProfileId] int NOT NULL,
+    [LocationId] int NULL,
+    [ExpenseDate] datetime2 NOT NULL,
+    [ExpenseCategory] nvarchar(50) NOT NULL,
+    [Description] nvarchar(500) NOT NULL,
+    [Amount] decimal(18,2) NOT NULL DEFAULT 0,
+    [VatAmount] decimal(18,2) NOT NULL DEFAULT 0,
+    [PaymentMethod] nvarchar(50) NOT NULL DEFAULT 'BankTransfer',
+    [HasNonCashPaymentProof] bit NOT NULL DEFAULT 1,
+    [InvoiceSymbol] nvarchar(20) NULL,
+    [InvoiceNumber] nvarchar(20) NULL,
+    [InvoiceIssueDate] datetime2 NULL,
+    [SellerTaxCode] nvarchar(20) NULL,
+    [SellerName] nvarchar(255) NULL,
+    [VerificationStatus] nvarchar(50) NOT NULL DEFAULT 'PendingVerification',
+    [UnqualifiedReason] nvarchar(500) NULL,
+    [ReviewerNote] nvarchar(500) NULL,
+    [ReviewedBy] nvarchar(100) NULL,
+    [ReviewedAt] datetime2 NULL,
+    [CreatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT [FK_HouseholdExpenseItems_HouseholdBusinessProfiles] FOREIGN KEY ([HouseholdProfileId]) REFERENCES [HouseholdBusinessProfiles]([Id]) ON DELETE CASCADE
+);
+
+IF OBJECT_ID('HouseholdInventoryItems', 'U') IS NULL
+CREATE TABLE [HouseholdInventoryItems] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [HouseholdProfileId] int NOT NULL,
+    [ItemCode] nvarchar(50) NOT NULL,
+    [ItemName] nvarchar(255) NOT NULL,
+    [Unit] nvarchar(50) NULL,
+    [Category] nvarchar(50) NULL,
+    [OpeningQuantity] decimal(18,4) NOT NULL DEFAULT 0,
+    [OpeningValue] decimal(18,2) NOT NULL DEFAULT 0,
+    [CurrentQuantity] decimal(18,4) NOT NULL DEFAULT 0,
+    [CurrentValue] decimal(18,2) NOT NULL DEFAULT 0,
+    [IsActive] bit NOT NULL DEFAULT 1,
+    [CreatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT [FK_HouseholdInventoryItems_HouseholdBusinessProfiles] FOREIGN KEY ([HouseholdProfileId]) REFERENCES [HouseholdBusinessProfiles]([Id]) ON DELETE CASCADE
+);
+
+IF OBJECT_ID('HouseholdInventoryTransactions', 'U') IS NULL
+CREATE TABLE [HouseholdInventoryTransactions] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [HouseholdProfileId] int NOT NULL,
+    [InventoryItemId] int NOT NULL,
+    [LocationId] int NULL,
+    [TransactionDate] datetime2 NOT NULL,
+    [TransactionType] nvarchar(50) NOT NULL,
+    [DocumentNo] nvarchar(100) NOT NULL,
+    [Quantity] decimal(18,4) NOT NULL DEFAULT 0,
+    [UnitPrice] decimal(18,2) NOT NULL DEFAULT 0,
+    [TotalAmount] decimal(18,2) NOT NULL DEFAULT 0,
+    [Note] nvarchar(500) NULL,
+    [CreatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT [FK_HouseholdInventoryTransactions_HouseholdInventoryItems] FOREIGN KEY ([InventoryItemId]) REFERENCES [HouseholdInventoryItems]([Id]) ON DELETE CASCADE
+);
+
+IF OBJECT_ID('HouseholdLedgerEntries', 'U') IS NULL
+CREATE TABLE [HouseholdLedgerEntries] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [HouseholdProfileId] int NOT NULL,
+    [LocationId] int NULL,
+    [LedgerCode] nvarchar(20) NOT NULL,
+    [TransactionDate] datetime2 NOT NULL,
+    [DocumentNo] nvarchar(100) NOT NULL,
+    [DocumentDate] datetime2 NOT NULL,
+    [Description] nvarchar(500) NOT NULL,
+    [IndustryCode] nvarchar(50) NULL,
+    [RevenueAmount] decimal(18,2) NOT NULL DEFAULT 0,
+    [ExpenseAmount] decimal(18,2) NOT NULL DEFAULT 0,
+    [CashIn] decimal(18,2) NOT NULL DEFAULT 0,
+    [CashOut] decimal(18,2) NOT NULL DEFAULT 0,
+    [BankIn] decimal(18,2) NOT NULL DEFAULT 0,
+    [BankOut] decimal(18,2) NOT NULL DEFAULT 0,
+    [TaxPayable] decimal(18,2) NOT NULL DEFAULT 0,
+    [TaxPaid] decimal(18,2) NOT NULL DEFAULT 0,
+    [TaxType] nvarchar(30) NULL,
+    [CreatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT [FK_HouseholdLedgerEntries_HouseholdBusinessProfiles] FOREIGN KEY ([HouseholdProfileId]) REFERENCES [HouseholdBusinessProfiles]([Id]) ON DELETE CASCADE
+);
+
+IF OBJECT_ID('HouseholdTaxDeclarations', 'U') IS NULL
+CREATE TABLE [HouseholdTaxDeclarations] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [HouseholdProfileId] int NOT NULL,
+    [DeclarationForm] nvarchar(50) NOT NULL,
+    [TaxPeriodType] nvarchar(30) NOT NULL,
+    [TaxPeriod] nvarchar(30) NOT NULL,
+    [Year] int NOT NULL DEFAULT 2026,
+    [IsFirstSubmission] bit NOT NULL DEFAULT 1,
+    [AdditionalTimes] int NOT NULL DEFAULT 0,
+    [FormVersion] nvarchar(50) NULL,
+    [RuleSetVersion] nvarchar(50) NULL,
+    [TotalGrossRevenue] decimal(18,2) NOT NULL DEFAULT 0,
+    [TotalTaxableRevenue] decimal(18,2) NOT NULL DEFAULT 0,
+    [TotalVatPayable] decimal(18,2) NOT NULL DEFAULT 0,
+    [TotalPitPayable] decimal(18,2) NOT NULL DEFAULT 0,
+    [TotalWithheldTax] decimal(18,2) NOT NULL DEFAULT 0,
+    [RemainingVatToPay] decimal(18,2) NOT NULL DEFAULT 0,
+    [RemainingPitToPay] decimal(18,2) NOT NULL DEFAULT 0,
+    [Status] nvarchar(50) NOT NULL DEFAULT 'Draft',
+    [XmlPayload] nvarchar(max) NULL,
+    [SubmissionReferenceCode] nvarchar(100) NULL,
+    [SubmissionDate] datetime2 NULL,
+    [SubmissionResponse] nvarchar(500) NULL,
+    [CreatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
+    [UpdatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT [FK_HouseholdTaxDeclarations_HouseholdBusinessProfiles] FOREIGN KEY ([HouseholdProfileId]) REFERENCES [HouseholdBusinessProfiles]([Id]) ON DELETE CASCADE
+);
 ";
                     await context.Database.ExecuteSqlRawAsync(sql);
                 }
@@ -1119,8 +1305,189 @@ CREATE TABLE IF NOT EXISTS HouseholdGroupChangeLogs (
     CreatedAt TEXT NOT NULL,
     FOREIGN KEY (HouseholdProfileId) REFERENCES HouseholdBusinessProfiles(Id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS HouseholdLocations (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    HouseholdProfileId INTEGER NOT NULL,
+    LocationCode TEXT NOT NULL,
+    LocationName TEXT NOT NULL,
+    Address TEXT NOT NULL,
+    ProvinceCity TEXT NULL,
+    District TEXT NULL,
+    Ward TEXT NULL,
+    HeadPersonName TEXT NULL,
+    PhoneNumber TEXT NULL,
+    IsPrimary INTEGER NOT NULL DEFAULT 0,
+    IsActive INTEGER NOT NULL DEFAULT 1,
+    CreatedAt TEXT NOT NULL,
+    FOREIGN KEY (HouseholdProfileId) REFERENCES HouseholdBusinessProfiles(Id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS HouseholdRevenueChannels (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    HouseholdProfileId INTEGER NOT NULL,
+    LocationId INTEGER NULL,
+    ChannelType TEXT NOT NULL,
+    ChannelName TEXT NOT NULL,
+    AccountNumberOrShopId TEXT NULL,
+    IsActive INTEGER NOT NULL DEFAULT 1,
+    CreatedAt TEXT NOT NULL,
+    FOREIGN KEY (HouseholdProfileId) REFERENCES HouseholdBusinessProfiles(Id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS HouseholdRevenueEntries (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    HouseholdProfileId INTEGER NOT NULL,
+    LocationId INTEGER NULL,
+    ChannelId INTEGER NULL,
+    TransactionDate TEXT NOT NULL,
+    DocumentNo TEXT NOT NULL,
+    DocumentType TEXT NOT NULL,
+    IndustryCode TEXT NOT NULL,
+    CustomerName TEXT NULL,
+    CustomerTaxCode TEXT NULL,
+    GrossRevenue NUMERIC NOT NULL DEFAULT 0,
+    DeductionAmount NUMERIC NOT NULL DEFAULT 0,
+    TaxableRevenue NUMERIC NOT NULL DEFAULT 0,
+    VatRate NUMERIC NOT NULL DEFAULT 0,
+    VatAmount NUMERIC NOT NULL DEFAULT 0,
+    PitRate NUMERIC NOT NULL DEFAULT 0,
+    PitAmount NUMERIC NOT NULL DEFAULT 0,
+    IsFromInvoice INTEGER NOT NULL DEFAULT 0,
+    InvoiceId INTEGER NULL,
+    DeduplicationHash TEXT NULL,
+    IsThirdPartyWithheld INTEGER NOT NULL DEFAULT 0,
+    WithholdingPartnerName TEXT NULL,
+    WithholdingPartnerTaxCode TEXT NULL,
+    WithheldVatAmount NUMERIC NOT NULL DEFAULT 0,
+    WithheldPitAmount NUMERIC NOT NULL DEFAULT 0,
+    Note TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    FOREIGN KEY (HouseholdProfileId) REFERENCES HouseholdBusinessProfiles(Id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS HouseholdExpenseItems (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    HouseholdProfileId INTEGER NOT NULL,
+    LocationId INTEGER NULL,
+    ExpenseDate TEXT NOT NULL,
+    ExpenseCategory TEXT NOT NULL,
+    Description TEXT NOT NULL,
+    Amount NUMERIC NOT NULL DEFAULT 0,
+    VatAmount NUMERIC NOT NULL DEFAULT 0,
+    PaymentMethod TEXT NOT NULL DEFAULT 'BankTransfer',
+    HasNonCashPaymentProof INTEGER NOT NULL DEFAULT 1,
+    InvoiceSymbol TEXT NULL,
+    InvoiceNumber TEXT NULL,
+    InvoiceIssueDate TEXT NULL,
+    SellerTaxCode TEXT NULL,
+    SellerName TEXT NULL,
+    VerificationStatus TEXT NOT NULL DEFAULT 'PendingVerification',
+    UnqualifiedReason TEXT NULL,
+    ReviewerNote TEXT NULL,
+    ReviewedBy TEXT NULL,
+    ReviewedAt TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    FOREIGN KEY (HouseholdProfileId) REFERENCES HouseholdBusinessProfiles(Id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS HouseholdInventoryItems (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    HouseholdProfileId INTEGER NOT NULL,
+    ItemCode TEXT NOT NULL,
+    ItemName TEXT NOT NULL,
+    Unit TEXT NULL,
+    Category TEXT NULL,
+    OpeningQuantity NUMERIC NOT NULL DEFAULT 0,
+    OpeningValue NUMERIC NOT NULL DEFAULT 0,
+    CurrentQuantity NUMERIC NOT NULL DEFAULT 0,
+    CurrentValue NUMERIC NOT NULL DEFAULT 0,
+    IsActive INTEGER NOT NULL DEFAULT 1,
+    CreatedAt TEXT NOT NULL,
+    FOREIGN KEY (HouseholdProfileId) REFERENCES HouseholdBusinessProfiles(Id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS HouseholdInventoryTransactions (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    HouseholdProfileId INTEGER NOT NULL,
+    InventoryItemId INTEGER NOT NULL,
+    LocationId INTEGER NULL,
+    TransactionDate TEXT NOT NULL,
+    TransactionType TEXT NOT NULL,
+    DocumentNo TEXT NOT NULL,
+    Quantity NUMERIC NOT NULL DEFAULT 0,
+    UnitPrice NUMERIC NOT NULL DEFAULT 0,
+    TotalAmount NUMERIC NOT NULL DEFAULT 0,
+    Note TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    FOREIGN KEY (InventoryItemId) REFERENCES HouseholdInventoryItems(Id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS HouseholdLedgerEntries (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    HouseholdProfileId INTEGER NOT NULL,
+    LocationId INTEGER NULL,
+    LedgerCode TEXT NOT NULL,
+    TransactionDate TEXT NOT NULL,
+    DocumentNo TEXT NOT NULL,
+    DocumentDate TEXT NOT NULL,
+    Description TEXT NOT NULL,
+    IndustryCode TEXT NULL,
+    RevenueAmount NUMERIC NOT NULL DEFAULT 0,
+    ExpenseAmount NUMERIC NOT NULL DEFAULT 0,
+    CashIn NUMERIC NOT NULL DEFAULT 0,
+    CashOut NUMERIC NOT NULL DEFAULT 0,
+    BankIn NUMERIC NOT NULL DEFAULT 0,
+    BankOut NUMERIC NOT NULL DEFAULT 0,
+    TaxPayable NUMERIC NOT NULL DEFAULT 0,
+    TaxPaid NUMERIC NOT NULL DEFAULT 0,
+    TaxType TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    FOREIGN KEY (HouseholdProfileId) REFERENCES HouseholdBusinessProfiles(Id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS HouseholdTaxDeclarations (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    HouseholdProfileId INTEGER NOT NULL,
+    DeclarationForm TEXT NOT NULL,
+    TaxPeriodType TEXT NOT NULL,
+    TaxPeriod TEXT NOT NULL,
+    Year INTEGER NOT NULL DEFAULT 2026,
+    IsFirstSubmission INTEGER NOT NULL DEFAULT 1,
+    AdditionalTimes INTEGER NOT NULL DEFAULT 0,
+    FormVersion TEXT NULL,
+    RuleSetVersion TEXT NULL,
+    TotalGrossRevenue NUMERIC NOT NULL DEFAULT 0,
+    TotalTaxableRevenue NUMERIC NOT NULL DEFAULT 0,
+    TotalVatPayable NUMERIC NOT NULL DEFAULT 0,
+    TotalPitPayable NUMERIC NOT NULL DEFAULT 0,
+    TotalWithheldTax NUMERIC NOT NULL DEFAULT 0,
+    RemainingVatToPay NUMERIC NOT NULL DEFAULT 0,
+    RemainingPitToPay NUMERIC NOT NULL DEFAULT 0,
+    Status TEXT NOT NULL DEFAULT 'Draft',
+    XmlPayload TEXT NULL,
+    SubmissionReferenceCode TEXT NULL,
+    SubmissionDate TEXT NULL,
+    SubmissionResponse TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    UpdatedAt TEXT NOT NULL,
+    FOREIGN KEY (HouseholdProfileId) REFERENCES HouseholdBusinessProfiles(Id) ON DELETE CASCADE
+);
+
 ";
                     await context.Database.ExecuteSqlRawAsync(sqliteSql);
+
+                    var sqliteCols = new[]
+                    {
+                        "ALTER TABLE HouseholdBusinessProfiles ADD COLUMN BusinessStatus TEXT NOT NULL DEFAULT 'Active';",
+                        "ALTER TABLE HouseholdBusinessProfiles ADD COLUMN HasECommerce INTEGER NOT NULL DEFAULT 0;",
+                        "ALTER TABLE HouseholdBusinessProfiles ADD COLUMN HasThirdPartyWithholding INTEGER NOT NULL DEFAULT 0;",
+                        "ALTER TABLE HouseholdBusinessProfiles ADD COLUMN DeductionThresholdAnnual NUMERIC NOT NULL DEFAULT 500000000;"
+                    };
+                    foreach (var colSql in sqliteCols)
+                    {
+                        try { await context.Database.ExecuteSqlRawAsync(colSql); } catch { }
+                    }
                 }
             }
             catch (Exception ex)
