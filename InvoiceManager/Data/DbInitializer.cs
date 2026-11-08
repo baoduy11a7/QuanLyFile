@@ -32,6 +32,12 @@ namespace InvoiceManager.Data
             // Đảm bảo các cột mới phục vụ quản lý hóa đơn chi tiết & toàn diện luôn tồn tại
             await EnsureInvoiceColumnsAsync(context);
 
+            // Đảm bảo các bảng quản lý Hộ kinh doanh & Cấu hình thuế luôn tồn tại
+            await EnsureHouseholdTablesAsync(context);
+
+            // Nạp cấu hình pháp lý chuẩn cho Hộ kinh doanh (Ngưỡng, Ngành nghề, Sổ sách theo TT 88/2021 & TT 40/2021)
+            await SeedHouseholdLegalConfigsAsync(context);
+
             // Tự động chuẩn hóa & khắc phục lỗi ngày lập, tên hàng hóa, đơn vị tính cho các hóa đơn hiện có
             await RepairExistingInvoicesAsync(context);
 
@@ -861,7 +867,7 @@ IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_InvoiceDetails_Invoice
                     }
 
                     // Đảm bảo các trường mở rộng luôn có giá trị chuẩn chỉnh
-                    if (string.IsNullOrEmpty(inv.TemplateCode)) { inv.TemplateCode = inv.InvoiceSymbol.Length >= 7 && char.IsDigit(inv.InvoiceSymbol[0]) ? inv.InvoiceSymbol[0].ToString() : "1"; modified = true; }
+                    if (string.IsNullOrEmpty(inv.TemplateCode)) { inv.TemplateCode = inv.InvoiceSymbol?.Length >= 7 && char.IsDigit(inv.InvoiceSymbol[0]) ? inv.InvoiceSymbol[0].ToString() : "1"; modified = true; }
                     if (!inv.SignedDate.HasValue) { inv.SignedDate = inv.IssueDate; modified = true; }
                     if (string.IsNullOrEmpty(inv.Currency)) { inv.Currency = "VND"; modified = true; }
                     if (inv.ExchangeRate <= 0) { inv.ExchangeRate = 1; modified = true; }
@@ -912,6 +918,403 @@ IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_InvoiceDetails_Invoice
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"Lỗi khi tự động chuẩn hóa hóa đơn: {ex.Message}");
+            }
+        }
+
+        private static async Task EnsureHouseholdTablesAsync(ApplicationDbContext context)
+        {
+            try
+            {
+                if (context.Database.IsSqlServer())
+                {
+                    var sql = @"
+IF OBJECT_ID('HouseholdTaxRuleConfigs', 'U') IS NULL
+CREATE TABLE [HouseholdTaxRuleConfigs] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [GroupCode] nvarchar(30) NOT NULL,
+    [GroupName] nvarchar(150) NOT NULL,
+    [ThresholdFrom] decimal(18,2) NOT NULL DEFAULT 0,
+    [ThresholdTo] decimal(18,2) NULL,
+    [MethodCode] nvarchar(50) NOT NULL,
+    [MethodName] nvarchar(255) NOT NULL,
+    [VatFormulaDescription] nvarchar(255) NULL,
+    [PitFormulaDescription] nvarchar(255) NULL,
+    [PitRate] decimal(5,2) NOT NULL DEFAULT 0,
+    [EffectiveFrom] datetime2 NOT NULL DEFAULT '2022-01-01',
+    [EffectiveTo] datetime2 NULL,
+    [LegalBasis] nvarchar(255) NULL,
+    [IsActive] bit NOT NULL DEFAULT 1,
+    [DisplayOrder] int NOT NULL DEFAULT 0
+);
+
+IF OBJECT_ID('IndustryRateConfigs', 'U') IS NULL
+CREATE TABLE [IndustryRateConfigs] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [IndustryCode] nvarchar(50) NOT NULL,
+    [IndustryName] nvarchar(255) NOT NULL,
+    [VatRate] decimal(5,2) NOT NULL DEFAULT 0,
+    [PitRate] decimal(5,2) NOT NULL DEFAULT 0,
+    [Description] nvarchar(500) NULL,
+    [EffectiveFrom] datetime2 NOT NULL DEFAULT '2021-08-01',
+    [EffectiveTo] datetime2 NULL,
+    [LegalBasis] nvarchar(255) NULL,
+    [IsActive] bit NOT NULL DEFAULT 1,
+    [DisplayOrder] int NOT NULL DEFAULT 0
+);
+
+IF OBJECT_ID('LedgerAssignmentConfigs', 'U') IS NULL
+CREATE TABLE [LedgerAssignmentConfigs] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [TargetGroupOrMethod] nvarchar(30) NOT NULL,
+    [LedgerCode] nvarchar(30) NOT NULL,
+    [LedgerName] nvarchar(255) NOT NULL,
+    [Purpose] nvarchar(500) NULL,
+    [LegalBasis] nvarchar(255) NULL,
+    [IsMandatory] bit NOT NULL DEFAULT 1,
+    [DisplayOrder] int NOT NULL DEFAULT 0
+);
+
+IF OBJECT_ID('HouseholdBusinessProfiles', 'U') IS NULL
+CREATE TABLE [HouseholdBusinessProfiles] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [TaxAccountId] int NOT NULL,
+    [OwnerName] nvarchar(150) NOT NULL,
+    [IdNumber] nvarchar(20) NOT NULL,
+    [BusinessStartDate] datetime2 NULL,
+    [TaxAuthority] nvarchar(255) NULL,
+    [EstimatedAnnualRevenue] decimal(18,2) NOT NULL DEFAULT 0,
+    [PreviousYearRevenue] decimal(18,2) NOT NULL DEFAULT 0,
+    [SelectedGroup] nvarchar(30) NOT NULL DEFAULT 'Nhom2',
+    [SelectedMethod] nvarchar(50) NOT NULL DEFAULT 'PP1_TyLe',
+    [HasOtherTaxes] bit NOT NULL DEFAULT 0,
+    [TaxDeclarationPeriod] nvarchar(30) NOT NULL DEFAULT 'Quarter',
+    [TaxDeclarationForm] nvarchar(50) NOT NULL DEFAULT '01/CNKD',
+    [MethodStabilityYears] int NOT NULL DEFAULT 2,
+    [MethodEffectiveFrom] datetime2 NOT NULL DEFAULT GETDATE(),
+    [Notes] nvarchar(500) NULL,
+    [CreatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
+    [UpdatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT [FK_HouseholdBusinessProfiles_TaxAccounts] FOREIGN KEY ([TaxAccountId]) REFERENCES [TaxAccounts]([Id]) ON DELETE CASCADE
+);
+
+IF OBJECT_ID('HouseholdBusinessIndustries', 'U') IS NULL
+CREATE TABLE [HouseholdBusinessIndustries] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [HouseholdProfileId] int NOT NULL,
+    [IndustryCode] nvarchar(50) NOT NULL,
+    [IndustryName] nvarchar(255) NOT NULL,
+    [VatRate] decimal(5,2) NOT NULL DEFAULT 0,
+    [PitRate] decimal(5,2) NOT NULL DEFAULT 0,
+    [RevenuePercentageEstimate] decimal(5,2) NULL,
+    CONSTRAINT [FK_HouseholdBusinessIndustries_HouseholdBusinessProfiles] FOREIGN KEY ([HouseholdProfileId]) REFERENCES [HouseholdBusinessProfiles]([Id]) ON DELETE CASCADE
+);
+
+IF OBJECT_ID('HouseholdGroupChangeLogs', 'U') IS NULL
+CREATE TABLE [HouseholdGroupChangeLogs] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [HouseholdProfileId] int NOT NULL,
+    [FromGroup] nvarchar(30) NOT NULL,
+    [ToGroup] nvarchar(30) NOT NULL,
+    [FromMethod] nvarchar(50) NULL,
+    [ToMethod] nvarchar(50) NULL,
+    [EffectiveDate] datetime2 NOT NULL DEFAULT GETDATE(),
+    [Reason] nvarchar(500) NULL,
+    [ChangedBy] nvarchar(100) NULL,
+    [CreatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT [FK_HouseholdGroupChangeLogs_HouseholdBusinessProfiles] FOREIGN KEY ([HouseholdProfileId]) REFERENCES [HouseholdBusinessProfiles]([Id]) ON DELETE CASCADE
+);
+";
+                    await context.Database.ExecuteSqlRawAsync(sql);
+                }
+                else if (context.Database.IsSqlite())
+                {
+                    // SQLite: EnsureCreated đã tự tạo nếu dùng model, hoặc execute DDL nếu chưa có
+                    var sqliteSql = @"
+CREATE TABLE IF NOT EXISTS HouseholdTaxRuleConfigs (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    GroupCode TEXT NOT NULL,
+    GroupName TEXT NOT NULL,
+    ThresholdFrom NUMERIC NOT NULL DEFAULT 0,
+    ThresholdTo NUMERIC NULL,
+    MethodCode TEXT NOT NULL,
+    MethodName TEXT NOT NULL,
+    VatFormulaDescription TEXT NULL,
+    PitFormulaDescription TEXT NULL,
+    PitRate NUMERIC NOT NULL DEFAULT 0,
+    EffectiveFrom TEXT NOT NULL,
+    EffectiveTo TEXT NULL,
+    LegalBasis TEXT NULL,
+    IsActive INTEGER NOT NULL DEFAULT 1,
+    DisplayOrder INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS IndustryRateConfigs (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    IndustryCode TEXT NOT NULL,
+    IndustryName TEXT NOT NULL,
+    VatRate NUMERIC NOT NULL DEFAULT 0,
+    PitRate NUMERIC NOT NULL DEFAULT 0,
+    Description TEXT NULL,
+    EffectiveFrom TEXT NOT NULL,
+    EffectiveTo TEXT NULL,
+    LegalBasis TEXT NULL,
+    IsActive INTEGER NOT NULL DEFAULT 1,
+    DisplayOrder INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS LedgerAssignmentConfigs (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    TargetGroupOrMethod TEXT NOT NULL,
+    LedgerCode TEXT NOT NULL,
+    LedgerName TEXT NOT NULL,
+    Purpose TEXT NULL,
+    LegalBasis TEXT NULL,
+    IsMandatory INTEGER NOT NULL DEFAULT 1,
+    DisplayOrder INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS HouseholdBusinessProfiles (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    TaxAccountId INTEGER NOT NULL,
+    OwnerName TEXT NOT NULL,
+    IdNumber TEXT NOT NULL,
+    BusinessStartDate TEXT NULL,
+    TaxAuthority TEXT NULL,
+    EstimatedAnnualRevenue NUMERIC NOT NULL DEFAULT 0,
+    PreviousYearRevenue NUMERIC NOT NULL DEFAULT 0,
+    SelectedGroup TEXT NOT NULL DEFAULT 'Nhom2',
+    SelectedMethod TEXT NOT NULL DEFAULT 'PP1_TyLe',
+    HasOtherTaxes INTEGER NOT NULL DEFAULT 0,
+    TaxDeclarationPeriod TEXT NOT NULL DEFAULT 'Quarter',
+    TaxDeclarationForm TEXT NOT NULL DEFAULT '01/CNKD',
+    MethodStabilityYears INTEGER NOT NULL DEFAULT 2,
+    MethodEffectiveFrom TEXT NOT NULL,
+    Notes TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    UpdatedAt TEXT NOT NULL,
+    FOREIGN KEY (TaxAccountId) REFERENCES TaxAccounts(Id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS HouseholdBusinessIndustries (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    HouseholdProfileId INTEGER NOT NULL,
+    IndustryCode TEXT NOT NULL,
+    IndustryName TEXT NOT NULL,
+    VatRate NUMERIC NOT NULL DEFAULT 0,
+    PitRate NUMERIC NOT NULL DEFAULT 0,
+    RevenuePercentageEstimate NUMERIC NULL,
+    FOREIGN KEY (HouseholdProfileId) REFERENCES HouseholdBusinessProfiles(Id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS HouseholdGroupChangeLogs (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    HouseholdProfileId INTEGER NOT NULL,
+    FromGroup TEXT NOT NULL,
+    ToGroup TEXT NOT NULL,
+    FromMethod TEXT NULL,
+    ToMethod TEXT NULL,
+    EffectiveDate TEXT NOT NULL,
+    Reason TEXT NULL,
+    ChangedBy TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    FOREIGN KEY (HouseholdProfileId) REFERENCES HouseholdBusinessProfiles(Id) ON DELETE CASCADE
+);
+";
+                    await context.Database.ExecuteSqlRawAsync(sqliteSql);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"EnsureHouseholdTablesAsync: {ex.Message}");
+            }
+        }
+
+        private static async Task SeedHouseholdLegalConfigsAsync(ApplicationDbContext context)
+        {
+            try
+            {
+                // 1. Seed HouseholdTaxRuleConfigs (Cấu hình nhóm & phương pháp & thuế suất theo quy định)
+                if (!await context.HouseholdTaxRuleConfigs.AnyAsync())
+                {
+                    context.HouseholdTaxRuleConfigs.AddRange(
+                        new HouseholdTaxRuleConfig
+                        {
+                            GroupCode = "Nhom1",
+                            GroupName = "Nhóm 1 – Doanh thu từ ngưỡng miễn thuế trở xuống",
+                            ThresholdFrom = 0,
+                            ThresholdTo = 500000000m, // 500 triệu đồng (CẦN XÁC MINH theo Luật thuế hiện hành)
+                            MethodCode = "MienThue",
+                            MethodName = "Không phải nộp thuế GTGT & TNCN",
+                            VatFormulaDescription = "Không phải nộp GTGT",
+                            PitFormulaDescription = "Không phải nộp TNCN",
+                            PitRate = 0,
+                            EffectiveFrom = new DateTime(2022, 1, 1),
+                            LegalBasis = "CẦN XÁC MINH (Đang có nguồn quy định 500 triệu, nguồn khác 1 tỷ; quy định cũ 100 triệu)",
+                            DisplayOrder = 1
+                        },
+                        new HouseholdTaxRuleConfig
+                        {
+                            GroupCode = "Nhom2_PP1",
+                            GroupName = "Nhóm 2 – Phương pháp 1: Tỷ lệ % trên doanh thu",
+                            ThresholdFrom = 500000000m,
+                            ThresholdTo = 3000000000m, // Trên 500 triệu đến 3 tỷ đồng
+                            MethodCode = "PP1_TyLe",
+                            MethodName = "Phương pháp 1: Tỷ lệ % trên doanh thu",
+                            VatFormulaDescription = "GTGT = Tỷ lệ % × Doanh thu (theo từng ngành nghề)",
+                            PitFormulaDescription = "TNCN = Tỷ lệ % × Doanh thu (phần vượt ngưỡng nếu có theo quy định)",
+                            PitRate = 0,
+                            EffectiveFrom = new DateTime(2022, 1, 1),
+                            LegalBasis = "Thông tư 40/2021/TT-BTC & Thông tư 88/2021/TT-BTC",
+                            DisplayOrder = 2
+                        },
+                        new HouseholdTaxRuleConfig
+                        {
+                            GroupCode = "Nhom2_PP2",
+                            GroupName = "Nhóm 2 – Phương pháp 2: Doanh thu trừ chi phí (15%)",
+                            ThresholdFrom = 500000000m,
+                            ThresholdTo = 3000000000m, // Trên 500 triệu đến 3 tỷ đồng
+                            MethodCode = "PP2_ChiPhi",
+                            MethodName = "Phương pháp 2: Doanh thu trừ chi phí (Thuế suất 15%)",
+                            VatFormulaDescription = "GTGT = Tỷ lệ % × Doanh thu (theo ngành nghề)",
+                            PitFormulaDescription = "TNCN = 15% × (Doanh thu − Chi phí hợp lý)",
+                            PitRate = 15,
+                            EffectiveFrom = new DateTime(2022, 1, 1),
+                            LegalBasis = "Thông tư 88/2021/TT-BTC & Văn bản pháp luật hiện hành",
+                            DisplayOrder = 3
+                        },
+                        new HouseholdTaxRuleConfig
+                        {
+                            GroupCode = "Nhom3",
+                            GroupName = "Nhóm 3 – Doanh thu trên 3 tỷ đến 50 tỷ đồng",
+                            ThresholdFrom = 3000000000m,
+                            ThresholdTo = 50000000000m, // Trên 3 tỷ đến 50 tỷ
+                            MethodCode = "PP3_ChiPhi",
+                            MethodName = "Phương pháp Doanh thu trừ chi phí (Thuế suất 17%)",
+                            VatFormulaDescription = "GTGT = Tỷ lệ % × Doanh thu",
+                            PitFormulaDescription = "TNCN = 17% × (Doanh thu − Chi phí hợp lý)",
+                            PitRate = 17,
+                            EffectiveFrom = new DateTime(2022, 1, 1),
+                            LegalBasis = "Thông tư 88/2021/TT-BTC & Quy định thuế hiện hành",
+                            DisplayOrder = 4
+                        },
+                        new HouseholdTaxRuleConfig
+                        {
+                            GroupCode = "Nhom4",
+                            GroupName = "Nhóm 4 – Doanh thu trên 50 tỷ đồng",
+                            ThresholdFrom = 50000000000m,
+                            ThresholdTo = null, // Trên 50 tỷ
+                            MethodCode = "PP3_ChiPhi_Tren50Ty",
+                            MethodName = "Phương pháp Doanh thu trừ chi phí (Thuế suất 20%)",
+                            VatFormulaDescription = "GTGT = Tỷ lệ % × Doanh thu",
+                            PitFormulaDescription = "TNCN = 20% × (Doanh thu − Chi phí hợp lý)",
+                            PitRate = 20,
+                            EffectiveFrom = new DateTime(2022, 1, 1),
+                            LegalBasis = "Thông tư 88/2021/TT-BTC & Quy định thuế hiện hành",
+                            DisplayOrder = 5
+                        }
+                    );
+                    await context.SaveChangesAsync();
+                }
+
+                // 2. Seed IndustryRateConfigs (Bảng tỷ lệ theo ngành - Phụ lục I TT 40/2021)
+                if (!await context.IndustryRateConfigs.AnyAsync())
+                {
+                    context.IndustryRateConfigs.AddRange(
+                        new IndustryRateConfig
+                        {
+                            IndustryCode = "PP_HANGHOA",
+                            IndustryName = "Phân phối, cung cấp hàng hóa",
+                            VatRate = 1.0m,
+                            PitRate = 0.5m,
+                            Description = "Bán buôn, bán lẻ các loại hàng hóa; cung ứng vật tư, hàng tiêu dùng",
+                            DisplayOrder = 1
+                        },
+                        new IndustryRateConfig
+                        {
+                            IndustryCode = "DICHVU_XAYDUNG_KHONGBAOTHAU",
+                            IndustryName = "Dịch vụ, xây dựng không bao thầu nguyên vật liệu",
+                            VatRate = 5.0m,
+                            PitRate = 2.0m,
+                            Description = "Dịch vụ sửa chữa, tư vấn, môi giới, ăn uống, lưu trú, thi công nhân công xây dựng",
+                            DisplayOrder = 2
+                        },
+                        new IndustryRateConfig
+                        {
+                            IndustryCode = "SANXUAT_VANTAI_BAOTHAU",
+                            IndustryName = "Sản xuất, vận tải, dịch vụ có gắn với hàng hóa, xây dựng có bao thầu nguyên vật liệu",
+                            VatRate = 3.0m,
+                            PitRate = 1.5m,
+                            Description = "Gia công chế biến, vận tải hàng hóa/hành khách, xây lắp trọn gói bao vật liệu",
+                            DisplayOrder = 3
+                        },
+                        new IndustryRateConfig
+                        {
+                            IndustryCode = "CHOTHUETAISAN_DAILY",
+                            IndustryName = "Cho thuê tài sản, đại lý bảo hiểm, đại lý xổ số, đại lý bán hàng đa cấp",
+                            VatRate = 5.0m,
+                            PitRate = 5.0m,
+                            Description = "Cho thuê nhà, mặt bằng, xe; hoa hồng đại lý bảo hiểm, xổ số, bán hàng đa cấp",
+                            DisplayOrder = 4
+                        },
+                        new IndustryRateConfig
+                        {
+                            IndustryCode = "THONGTINSO",
+                            IndustryName = "Nội dung thông tin số (giải trí, trò chơi điện tử, phim, ảnh, nhạc, quảng cáo số)",
+                            VatRate = 5.0m,
+                            PitRate = 5.0m,
+                            Description = "Sản xuất và cung cấp dịch vụ nội dung số, giải trí trực tuyến, quảng cáo mạng",
+                            DisplayOrder = 5
+                        },
+                        new IndustryRateConfig
+                        {
+                            IndustryCode = "HOATDONGKHAC",
+                            IndustryName = "Hoạt động kinh doanh khác",
+                            VatRate = 2.0m,
+                            PitRate = 1.0m,
+                            Description = "Các hoạt động sản xuất kinh doanh khác chưa được quy định cụ thể",
+                            DisplayOrder = 6
+                        }
+                    );
+                    await context.SaveChangesAsync();
+                }
+
+                // 3. Seed LedgerAssignmentConfigs (Phân bổ bộ sổ kế toán theo Thông tư 88/2021)
+                if (!await context.LedgerAssignmentConfigs.AnyAsync())
+                {
+                    context.LedgerAssignmentConfigs.AddRange(
+                        // Nhóm 1: Sổ S1a-HKD
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom1", LedgerCode = "S1a-HKD", LedgerName = "Sổ chi tiết doanh thu bán hàng hóa, dịch vụ", Purpose = "Theo dõi doanh thu bán hàng hóa, dịch vụ phát sinh", DisplayOrder = 1 },
+
+                        // Nhóm 2 - Phương pháp 1: Sổ S2a-HKD
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom2_PP1", LedgerCode = "S2a-HKD", LedgerName = "Sổ chi tiết doanh thu bán hàng hóa, dịch vụ theo tỷ lệ %", Purpose = "Theo dõi doanh thu bán hàng hóa, dịch vụ để tính thuế theo tỷ lệ %", DisplayOrder = 2 },
+
+                        // Nhóm 2 - Phương pháp 2: Sổ S2b, S2c, S2d, S2e
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom2_PP2", LedgerCode = "S2b-HKD", LedgerName = "Sổ chi tiết vật liệu, dụng cụ, sản phẩm, hàng hóa", Purpose = "Theo dõi nhập - xuất - tồn kho nguyên vật liệu, hàng hóa", DisplayOrder = 3 },
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom2_PP2", LedgerCode = "S2c-HKD", LedgerName = "Sổ chi phí sản xuất, kinh doanh", Purpose = "Ghi nhận toàn bộ chi phí hợp lý để tính trừ thu nhập chịu thuế", DisplayOrder = 4 },
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom2_PP2", LedgerCode = "S2d-HKD", LedgerName = "Sổ theo dõi tình hình thực hiện nghĩa vụ thuế với NSNN", Purpose = "Theo dõi số thuế phải nộp, đã nộp và còn nợ NSNN", DisplayOrder = 5 },
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom2_PP2", LedgerCode = "S2e-HKD", LedgerName = "Sổ theo dõi thanh toán tiền lương và các khoản nộp theo lương", Purpose = "Theo dõi chi trả lương và bảo hiểm của người lao động", DisplayOrder = 6 },
+
+                        // Nhóm 3: Sổ S2b, S2c, S2d, S2e
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom3", LedgerCode = "S2b-HKD", LedgerName = "Sổ chi tiết vật liệu, dụng cụ, sản phẩm, hàng hóa", Purpose = "Theo dõi nhập - xuất - tồn kho nguyên vật liệu, hàng hóa", DisplayOrder = 7 },
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom3", LedgerCode = "S2c-HKD", LedgerName = "Sổ chi phí sản xuất, kinh doanh", Purpose = "Ghi nhận chi phí phục vụ tính thuế TNCN theo biểu suất 17% hoặc 20%", DisplayOrder = 8 },
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom3", LedgerCode = "S2d-HKD", LedgerName = "Sổ theo dõi tình hình thực hiện nghĩa vụ thuế với NSNN", Purpose = "Theo dõi nghĩa vụ thuế GTGT và TNCN với cơ quan thuế", DisplayOrder = 9 },
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom3", LedgerCode = "S2e-HKD", LedgerName = "Sổ theo dõi thanh toán tiền lương và các khoản nộp theo lương", Purpose = "Theo dõi chi trả lương cho nhân viên", DisplayOrder = 10 },
+
+                        // Nhóm 4 (> 50 tỷ): Bộ sổ tương tự Nhóm 3
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom4", LedgerCode = "S2b-HKD", LedgerName = "Sổ chi tiết vật liệu, dụng cụ, sản phẩm, hàng hóa", Purpose = "Theo dõi nhập - xuất - tồn kho hàng hóa", DisplayOrder = 11 },
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom4", LedgerCode = "S2c-HKD", LedgerName = "Sổ chi phí sản xuất, kinh doanh", Purpose = "Ghi nhận chi phí phục vụ tính thuế TNCN mức 20%", DisplayOrder = 12 },
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom4", LedgerCode = "S2d-HKD", LedgerName = "Sổ theo dõi tình hình thực hiện nghĩa vụ thuế với NSNN", Purpose = "Theo dõi nghĩa vụ thuế", DisplayOrder = 13 },
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom4", LedgerCode = "S2e-HKD", LedgerName = "Sổ theo dõi thanh toán tiền lương và các khoản nộp theo lương", Purpose = "Theo dõi tiền lương người lao động", DisplayOrder = 14 },
+
+                        // Dùng chung cho hộ có thuế khác (Tài nguyên, BVMT, TTĐB...): Sổ S3a-HKD
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Common_OtherTax", LedgerCode = "S3a-HKD", LedgerName = "Sổ theo dõi tình hình thực hiện nghĩa vụ thuế khác", Purpose = "Theo dõi các loại thuế khác như thuế tài nguyên, bảo vệ môi trường, tiêu thụ đặc biệt", IsMandatory = false, DisplayOrder = 15 }
+                    );
+                    await context.SaveChangesAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"SeedHouseholdLegalConfigsAsync: {ex.Message}");
             }
         }
     }

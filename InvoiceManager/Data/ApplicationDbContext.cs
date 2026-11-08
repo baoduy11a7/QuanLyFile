@@ -21,6 +21,14 @@ namespace InvoiceManager.Data
         public DbSet<RemoteConnection> RemoteConnections => Set<RemoteConnection>();
         public DbSet<InvoiceFile> InvoiceFiles => Set<InvoiceFile>();
 
+        // Quản lý Hộ kinh doanh & Cấu hình thuế theo luật định
+        public DbSet<HouseholdTaxRuleConfig> HouseholdTaxRuleConfigs => Set<HouseholdTaxRuleConfig>();
+        public DbSet<IndustryRateConfig> IndustryRateConfigs => Set<IndustryRateConfig>();
+        public DbSet<LedgerAssignmentConfig> LedgerAssignmentConfigs => Set<LedgerAssignmentConfig>();
+        public DbSet<HouseholdBusinessProfile> HouseholdBusinessProfiles => Set<HouseholdBusinessProfile>();
+        public DbSet<HouseholdBusinessIndustry> HouseholdBusinessIndustries => Set<HouseholdBusinessIndustry>();
+        public DbSet<HouseholdGroupChangeLog> HouseholdGroupChangeLogs => Set<HouseholdGroupChangeLog>();
+
         protected override void OnModelCreating(ModelBuilder builder)
         {
             base.OnModelCreating(builder);
@@ -106,6 +114,23 @@ namespace InvoiceManager.Data
             builder.Entity<RemoteConnection>()
                 .HasIndex(r => new { r.TaxAccountId, r.ProviderName })
                 .IsUnique();
+
+            // Cấu hình Hộ kinh doanh
+            builder.Entity<HouseholdBusinessProfile>()
+                .HasIndex(h => h.TaxAccountId)
+                .IsUnique();
+
+            builder.Entity<HouseholdBusinessProfile>()
+                .HasMany(h => h.Industries)
+                .WithOne(i => i.HouseholdProfile)
+                .HasForeignKey(i => i.HouseholdProfileId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<HouseholdBusinessProfile>()
+                .HasMany(h => h.ChangeLogs)
+                .WithOne(c => c.HouseholdProfile)
+                .HasForeignKey(c => c.HouseholdProfileId)
+                .OnDelete(DeleteBehavior.Cascade);
 
             builder.Entity<RemoteConnection>()
                 .HasOne(r => r.TaxAccount)

@@ -551,12 +551,18 @@
 
 
         <div class="d-flex align-items-center gap-2 py-1">
-
-            <button type="button" class="btn btn-primary btn-sm fw-semibold px-3" onclick="openTaxDeclarationModal()" title="Lập tờ khai thuế GTGT Mẫu 01/GTGT và bảng kê">
-
-                <i class="bi bi-file-earmark-spreadsheet me-1"></i> Lập tờ khai và bảng kê
-
-            </button>
+            @if (Model.CurrentTaxAccount?.BusinessType == "HoKinhDoanh")
+            {
+                <button type="button" class="btn btn-outline-warning text-dark btn-sm fw-semibold px-3" onclick="alert('Đơn vị hiện tại là Hộ kinh doanh. Hộ kinh doanh sử dụng tờ khai 01/CNKD (Thông tư 40/2021/TT-BTC) và hệ thống sổ kế toán theo Thông tư 88/2021/TT-BTC, không áp dụng Mẫu 01/GTGT khấu trừ của Doanh nghiệp.');" title="Hộ kinh doanh: Áp dụng TT 40/2021 & TT 88/2021">
+                    <i class="bi bi-shop me-1 text-warning"></i> Sổ & Tờ khai HKD (TT 88 & 40)
+                </button>
+            }
+            else
+            {
+                <button type="button" class="btn btn-primary btn-sm fw-semibold px-3" onclick="openTaxDeclarationModal()" title="Lập tờ khai thuế GTGT Mẫu 01/GTGT và bảng kê">
+                    <i class="bi bi-file-earmark-spreadsheet me-1"></i> Lập tờ khai và bảng kê
+                </button>
+            }
 
 
 

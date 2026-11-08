@@ -132,6 +132,7 @@ builder.Services.AddScoped<IExportService, ExportService>();
 builder.Services.AddSingleton<InvoiceManager.Services.TaxEngine.ITaxFormRegistry, InvoiceManager.Services.TaxEngine.TaxFormRegistry>();
 builder.Services.AddSingleton<InvoiceManager.Services.TaxEngine.ITaxExpressionEvaluator, InvoiceManager.Services.TaxEngine.TaxExpressionEvaluator>();
 builder.Services.AddScoped<ITaxDeclarationService, TaxDeclarationService>();
+builder.Services.AddScoped<InvoiceManager.Services.Household.IHouseholdBusinessService, InvoiceManager.Services.Household.HouseholdBusinessService>();
 builder.Services.AddScoped<ISyncService, SyncService>();
 builder.Services.AddScoped<InvoiceAutoSyncJob>();
 

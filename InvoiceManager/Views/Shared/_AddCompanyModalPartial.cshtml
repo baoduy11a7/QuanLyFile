@@ -1,377 +1,908 @@
-@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Xsrf
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
 @{
-    var antiXsrfTokenModal = Xsrf.GetAndStoreTokens(Context).RequestToken ?? "";
+    var antiXsrfTokenModal = Antiforgery.GetAndStoreTokens(Context).RequestToken;
 }
 
 <style>
-    /* Giao diện chuẩn Modal Thêm công ty / Hộ kinh doanh mới theo mẫu FDI Accounting & Tax Pro */
+    /* Giao diện chuẩn Modal Thêm công ty / Hộ kinh doanh mới */
     #modalAddCompany .modal-content {
-        border-radius: 12px;
+        border-radius: 14px;
         border: none;
-        box-shadow: 0 20px 45px -10px rgba(15, 23, 42, 0.25);
+        box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.25);
+        overflow: hidden;
     }
-
     #modalAddCompany .modal-header {
-        padding: 1.1rem 1.5rem;
-        border-bottom: 1px solid #f1f5f9;
-    }
-
-    #modalAddCompany .modal-title {
-        font-size: 1.05rem;
-        font-weight: 700;
-        color: #0f172a;
-    }
-
-    #modalAddCompany .modal-body {
-        padding: 1.25rem 1.5rem;
-    }
-
-    #modalAddCompany .modal-footer {
-        padding: 0.9rem 1.5rem 1.25rem;
-        border-top: 1px solid #f1f5f9;
-    }
-
-    /* Segmented Toggle: Công ty / Doanh nghiệp | Hộ kinh doanh */
-    .business-type-switcher {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 0.5rem;
-        margin-bottom: 1.25rem;
-    }
-
-    .btn-biz-type {
-        padding: 0.5rem 1rem;
-        font-size: 0.875rem;
-        font-weight: 600;
-        border-radius: 6px;
-        border: 1px solid #e2e8f0;
-        background-color: #ffffff;
-        color: #475569;
-        transition: all 0.15s ease;
-        text-align: center;
-    }
-
-    .btn-biz-type:hover {
-        background-color: #f8fafc;
-        color: #1d4ed8;
-    }
-
-    .btn-biz-type.active {
-        background-color: #1d64f2;
-        border-color: #1d64f2;
+        background: linear-gradient(135deg, #1e3a8a, #2563eb);
         color: #ffffff;
-        box-shadow: 0 2px 6px rgba(29, 100, 242, 0.25);
+        border-bottom: none;
+        padding: 1rem 1.5rem;
+    }
+    #modalAddCompany .modal-header .modal-title {
+        font-weight: 700;
+        font-size: 1.15rem;
+        color: #ffffff;
+    }
+    #modalAddCompany .btn-close {
+        filter: brightness(0) invert(1);
+    }
+    #modalAddCompany .modal-body {
+        padding: 1.5rem;
+        background: #f8fafc;
+        max-height: calc(85vh - 120px);
+        overflow-y: auto;
+    }
+    #modalAddCompany .modal-footer {
+        background: #ffffff;
+        border-top: 1px solid #e2e8f0;
+        padding: 0.85rem 1.5rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
     }
 
-    /* Form Labels & Inputs trong Modal */
-    #modalAddCompany .form-label-fdi {
-        font-size: 0.84rem;
+    /* Tab Switcher: Doanh nghiệp vs Hộ kinh doanh */
+    .business-type-switcher {
+        display: flex;
+        background: #e2e8f0;
+        border-radius: 10px;
+        padding: 4px;
+        margin-bottom: 1.25rem;
+        gap: 4px;
+    }
+    .btn-biz-type {
+        flex: 1;
+        border: none;
+        background: transparent;
+        padding: 0.55rem 1rem;
+        border-radius: 8px;
+        font-size: 0.88rem;
         font-weight: 600;
-        color: #1e293b;
-        margin-bottom: 0.35rem;
+        color: #475569;
+        transition: all 0.2s ease-in-out;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+    }
+    .btn-biz-type.active {
+        background: #ffffff;
+        color: #1e3a8a;
+        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+    }
+
+    /* Wizard Step Bar */
+    .hkd-wizard-steps {
         display: flex;
         align-items: center;
         justify-content: space-between;
-    }
-
-    #modalAddCompany .form-control-fdi {
-        font-size: 0.85rem;
-        padding: 0.52rem 0.75rem;
-        border-radius: 6px;
-        border: 1px solid #e2e8f0;
-        color: #0f172a;
-        background-color: #ffffff;
-        transition: border-color 0.15s ease, box-shadow 0.15s ease;
-    }
-
-    #modalAddCompany .form-control-fdi:focus {
-        border-color: #3b82f6;
-        box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
-        outline: none;
-    }
-
-    #modalAddCompany .form-control-fdi::placeholder {
-        color: #94a3b8 !important;
-        font-size: 0.82rem !important;
-        font-weight: 400 !important;
-    }
-
-    /* Khối kết nối tài khoản Hóa đơn điện tử & Thuế điện tử */
-    .account-connect-box {
-        border: 1px solid #eef2f6;
-        border-radius: 8px;
+        margin-bottom: 1.25rem;
+        position: relative;
+        background: #ffffff;
         padding: 0.75rem 1rem;
-        background-color: #ffffff;
-        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.02);
-        transition: border-color 0.15s ease;
+        border-radius: 10px;
+        border: 1px solid #e2e8f0;
+    }
+    .hkd-step-item {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        font-size: 0.82rem;
+        font-weight: 600;
+        color: #64748b;
+        cursor: pointer;
+        z-index: 1;
+    }
+    .hkd-step-item.active {
+        color: #1e3a8a;
+    }
+    .hkd-step-item.completed {
+        color: #10b981;
+    }
+    .hkd-step-num {
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        background: #e2e8f0;
+        color: #64748b;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.78rem;
+        font-weight: 700;
+    }
+    .hkd-step-item.active .hkd-step-num {
+        background: #1e3a8a;
+        color: #ffffff;
+    }
+    .hkd-step-item.completed .hkd-step-num {
+        background: #10b981;
+        color: #ffffff;
+    }
+    .hkd-step-divider {
+        flex: 1;
+        height: 2px;
+        background: #e2e8f0;
+        margin: 0 0.5rem;
     }
 
-    .account-connect-box:hover {
+    /* Form Labels & Inputs */
+    .form-label-fdi {
+        font-size: 0.82rem;
+        font-weight: 600;
+        color: #334155;
+        margin-bottom: 0.35rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+    .form-control-fdi {
+        font-size: 0.86rem;
+        border-radius: 8px;
+        border: 1px solid #cbd5e1;
+        padding: 0.5rem 0.75rem;
+        transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
+    }
+    .form-control-fdi:focus {
+        border-color: #2563eb;
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+    }
+
+    /* Industry Selection Chips */
+    .industry-chip-container {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        max-height: 170px;
+        overflow-y: auto;
+        padding: 0.5rem;
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+    }
+    .industry-chip {
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+        background: #f1f5f9;
+        border: 1px solid #e2e8f0;
+        border-radius: 20px;
+        padding: 0.35rem 0.75rem;
+        font-size: 0.78rem;
+        cursor: pointer;
+        user-select: none;
+        transition: all 0.2s ease;
+    }
+    .industry-chip:hover {
+        background: #e2e8f0;
         border-color: #cbd5e1;
     }
-
-    .btn-connect-account {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.35rem;
-        font-size: 0.8rem;
+    .industry-chip.selected {
+        background: #eff6ff;
+        border-color: #3b82f6;
+        color: #1d4ed8;
         font-weight: 600;
-        color: #10b981;
-        background-color: #ffffff;
-        border: 1px solid #a7f3d0;
-        border-radius: 6px;
-        padding: 0.35rem 0.75rem;
-        transition: all 0.15s ease;
-        white-space: nowrap;
+    }
+    .industry-chip input[type="checkbox"] {
+        accent-color: #2563eb;
     }
 
-    .btn-connect-account:hover {
-        background-color: #ecfdf5;
-        color: #059669;
-        border-color: #6ee7b7;
+    /* Radio Group Cards (Bước 3) */
+    .hkd-group-card {
+        background: #ffffff;
+        border: 2px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 1rem 1.25rem;
+        margin-bottom: 0.85rem;
+        cursor: pointer;
+        transition: all 0.2s ease-in-out;
+        position: relative;
     }
-
-    .btn-connect-account.connected {
-        background-color: #ecfdf5;
-        color: #059669;
-        border-color: #34d399;
+    .hkd-group-card:hover {
+        border-color: #93c5fd;
+        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.08);
     }
-
-    .btn-fdi-back {
-        background-color: #f1f5f9;
-        border: 1px solid #e2e8f0;
-        color: #334155;
-        font-size: 0.85rem;
-        font-weight: 600;
-        padding: 0.48rem 1.15rem;
-        border-radius: 6px;
-        transition: all 0.15s ease;
+    .hkd-group-card.active {
+        border-color: #2563eb;
+        background: #fafcff;
+        box-shadow: 0 6px 16px rgba(37, 99, 235, 0.12);
     }
-
-    .btn-fdi-back:hover {
-        background-color: #e2e8f0;
+    .hkd-group-card .card-radio {
+        accent-color: #2563eb;
+        width: 18px;
+        height: 18px;
+        margin-top: 2px;
+    }
+    .hkd-group-card .group-title {
+        font-size: 0.95rem;
+        font-weight: 700;
         color: #0f172a;
     }
-
-    .btn-fdi-save {
-        background-color: #1d64f2;
-        border: 1px solid #1d64f2;
-        color: #ffffff;
-        font-size: 0.85rem;
+    .hkd-group-card .group-condition {
+        font-size: 0.82rem;
+        color: #64748b;
+        margin-bottom: 0.5rem;
+    }
+    .hkd-group-card .tax-formula-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.5rem;
+        background: #f8fafc;
+        border-radius: 8px;
+        padding: 0.65rem 0.85rem;
+        font-size: 0.8rem;
+        margin-bottom: 0.5rem;
+    }
+    .hkd-group-card .ledger-list {
+        font-size: 0.76rem;
+        color: #475569;
+    }
+    .hkd-group-card .ledger-badge {
+        background: #e0e7ff;
+        color: #3730a3;
         font-weight: 600;
-        padding: 0.48rem 1.25rem;
-        border-radius: 6px;
-        transition: all 0.15s ease;
+        padding: 0.15rem 0.45rem;
+        border-radius: 4px;
+        margin-right: 0.25rem;
+        display: inline-block;
+        margin-top: 0.2rem;
     }
 
-    .btn-fdi-save:hover {
-        background-color: #1550c8;
-        border-color: #1550c8;
+    /* Confirmation Summary Box (Bước 4) */
+    .hkd-summary-box {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 1.25rem;
+    }
+    .hkd-summary-row {
+        display: flex;
+        justify-content: space-between;
+        padding: 0.45rem 0;
+        border-bottom: 1px dashed #e2e8f0;
+        font-size: 0.84rem;
+    }
+    .hkd-summary-row:last-child {
+        border-bottom: none;
+    }
+    .hkd-summary-label {
+        color: #64748b;
+        font-weight: 500;
+        width: 35%;
+    }
+    .hkd-summary-val {
+        color: #0f172a;
+        font-weight: 600;
+        width: 65%;
+        text-align: right;
+    }
+
+    /* Buttons */
+    .btn-fdi-back {
+        background: #f1f5f9;
+        border: 1px solid #cbd5e1;
+        color: #475569;
+        font-size: 0.86rem;
+        font-weight: 600;
+        padding: 0.5rem 1.25rem;
+        border-radius: 8px;
+        transition: all 0.15s ease;
+    }
+    .btn-fdi-back:hover {
+        background: #e2e8f0;
+        color: #1e293b;
+    }
+    .btn-fdi-next, .btn-fdi-save {
+        background: #2563eb;
+        border: 1px solid #2563eb;
         color: #ffffff;
+        font-size: 0.86rem;
+        font-weight: 600;
+        padding: 0.5rem 1.5rem;
+        border-radius: 8px;
+        box-shadow: 0 4px 6px -1px rgba(37, 99, 235, 0.25);
+        transition: all 0.15s ease;
+    }
+    .btn-fdi-next:hover, .btn-fdi-save:hover {
+        background: #1d4ed8;
+        border-color: #1d4ed8;
+    }
+
+    /* Accounts Box */
+    .account-connect-box {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 0.85rem 1rem;
+    }
+    .btn-connect-account {
+        background: transparent;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        padding: 0.3rem 0.75rem;
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: #3b82f6;
+        display: flex;
+        align-items: center;
+        gap: 0.25rem;
+        transition: all 0.15s ease;
+    }
+    .btn-connect-account:hover {
+        background: #eff6ff;
+        border-color: #93c5fd;
+    }
+    .btn-connect-account.connected {
+        background: #f0fdf4;
+        border-color: #86efac;
+        color: #16a34a;
     }
 </style>
 
 <!-- Modal Thêm công ty / Hộ kinh doanh mới -->
-<div class="modal fade" id="modalAddCompany" tabindex="-1" aria-labelledby="modalAddCompanyLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered" style="max-width: 720px;">
+<div class="modal fade" id="modalAddCompany" tabindex="-1" aria-labelledby="modalAddCompanyLabel" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered" style="max-width: 860px;">
         <div class="modal-content">
+            <!-- Header Modal -->
             <div class="modal-header">
-                <h5 class="modal-title" id="modalAddCompanyLabel">Thêm công ty / Hộ kinh doanh mới</h5>
+                <div class="d-flex align-items-center gap-2">
+                    <i class="bi bi-building-add fs-5"></i>
+                    <div>
+                        <h5 class="modal-title mb-0" id="modalAddCompanyLabel">Thêm công ty / Hộ kinh doanh mới</h5>
+                        <small class="text-white-50" id="subTitleAddCompany">Phân loại & gán bộ sổ kế toán, tờ khai thuế theo đúng luật định</small>
+                    </div>
+                </div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
             </div>
 
-            <form id="formModalAddCompany" onsubmit="submitModalAddCompany(event)">
-                <div class="modal-body">
-                    <input type="hidden" id="addCompBusinessType" value="DoanhNghiep" />
-
-                    <!-- Chuyển đổi Công ty / Doanh nghiệp | Hộ kinh doanh -->
-                    <div class="business-type-switcher">
-                        <button type="button" class="btn-biz-type active" id="btnTypeDoanhNghiep" onclick="switchAddCompBusinessType('DoanhNghiep')">
-                            Công ty / Doanh nghiệp
-                        </button>
-                        <button type="button" class="btn-biz-type" id="btnTypeHoKinhDoanh" onclick="switchAddCompBusinessType('HoKinhDoanh')">
-                            Hộ kinh doanh
-                        </button>
-                    </div>
-
-                    <!-- Thông báo trạng thái tra cứu / lỗi -->
-                    <div id="addCompAlertBox" class="alert d-none py-2 px-3 small mb-3"></div>
-
-                    <!-- Lưới 6 trường thông tin (3 hàng x 2 cột) chuẩn theo ảnh -->
-                    <div class="row g-3">
-                        <!-- Hàng 1: Mã số thuế (*) & Tên gợi nhớ (*) -->
-                        <div class="col-12 col-md-6">
-                            <label class="form-label-fdi" for="addCompTaxCode">
-                                <span>Mã số thuế <span class="text-danger">(*)</span></span>
-                                <a href="javascript:void(0)" onclick="triggerModalTaxLookup()" class="text-primary text-decoration-none fw-normal" style="font-size: 0.75rem;" title="Tự động điền tên & địa chỉ từ Cổng Thuế">
-                                    <span id="addCompLookupSpinner" class="spinner-border spinner-border-sm d-none me-1" style="width: 0.7rem; height: 0.7rem;"></span>
-                                    <i class="bi bi-search me-1" id="addCompLookupIcon"></i>Tra cứu MST
-                                </a>
-                            </label>
-                            <input type="text" id="addCompTaxCode" class="form-control form-control-fdi" placeholder="Tìm theo mã hoặc tên tài sản..." maxlength="20" required />
-                        </div>
-
-                        <div class="col-12 col-md-6">
-                            <label class="form-label-fdi" for="addCompShortName">
-                                <span>Tên gợi nhớ <span class="text-danger">(*)</span></span>
-                            </label>
-                            <input type="text" id="addCompShortName" class="form-control form-control-fdi" placeholder="Nhập tên gợi nhớ công ty / Hộ kinh doanh" maxlength="150" required />
-                        </div>
-
-                        <!-- Hàng 2: Tên kế toán & Tên công ty -->
-                        <div class="col-12 col-md-6">
-                            <label class="form-label-fdi" for="addCompAccountant">
-                                <span>Tên kế toán</span>
-                            </label>
-                            <input type="text" id="addCompAccountant" class="form-control form-control-fdi" placeholder="Nhập tên kế toán" maxlength="100" />
-                        </div>
-
-                        <div class="col-12 col-md-6">
-                            <label class="form-label-fdi" for="addCompCompanyName">
-                                <span id="lblAddCompCompanyName">Tên công ty</span>
-                            </label>
-                            <input type="text" id="addCompCompanyName" class="form-control form-control-fdi" placeholder="Nhập tên công ty" maxlength="255" />
-                        </div>
-
-                        <!-- Hàng 3: Tên giám đốc & Địa chỉ công ty / hộ kinh doanh -->
-                        <div class="col-12 col-md-6">
-                            <label class="form-label-fdi" for="addCompRepresentative">
-                                <span id="lblAddCompRepresentative">Tên giám đốc</span>
-                            </label>
-                            <input type="text" id="addCompRepresentative" class="form-control form-control-fdi" placeholder="Nhập tên công ty" maxlength="100" />
-                        </div>
-
-                        <div class="col-12 col-md-6">
-                            <label class="form-label-fdi" for="addCompAddress">
-                                <span>Địa chỉ công ty / hộ kinh doanh</span>
-                            </label>
-                            <input type="text" id="addCompAddress" class="form-control form-control-fdi" placeholder="Nhập địa chỉ..." maxlength="500" />
-                        </div>
-                    </div>
-
-                    <!-- Khối 1: Tài khoản Hóa đơn điện tử -->
-                    <div class="account-connect-box mt-3">
-                        <div class="d-flex justify-content-between align-items-center">
-                            <div class="d-flex align-items-center gap-2">
-                                <span class="fw-bold text-dark" style="font-size: 0.86rem;">Tài khoản Hóa đơn điện tử</span>
-                                <span id="badgeEinvConnected" class="badge bg-success-subtle text-success border border-success-subtle d-none" style="font-size: 0.7rem;">
-                                    <i class="bi bi-check-circle-fill me-1"></i>Đã lưu kết nối
-                                </span>
-                            </div>
-                            <button type="button" class="btn-connect-account" id="btnConnectEinv" onclick="toggleAccountConnectSection('einv')">
-                                <i class="bi bi-link-45deg fs-6"></i>
-                                <span id="txtConnectEinv">Kết nối tài khoản</span>
-                            </button>
-                        </div>
-
-                        <div id="sectionConnectEinv" class="mt-3 pt-3 border-top d-none">
-                            <div class="row g-2 align-items-end">
-                                <div class="col-12 col-sm-5">
-                                    <label class="form-label small fw-semibold text-secondary mb-1" style="font-size: 0.76rem;">Tên đăng nhập HĐĐT (gdt.gov.vn)</label>
-                                    <input type="text" id="addCompEinvUser" class="form-control form-control-fdi" placeholder="Mặc định là Mã số thuế" />
-                                </div>
-                                <div class="col-12 col-sm-5">
-                                    <label class="form-label small fw-semibold text-secondary mb-1" style="font-size: 0.76rem;">Mật khẩu HĐĐT</label>
-                                    <div class="input-group input-group-sm">
-                                        <input type="password" id="addCompEinvPass" class="form-control form-control-fdi" placeholder="Nhập mật khẩu HĐĐT..." />
-                                        <button type="button" class="btn btn-outline-secondary border-subtle" onclick="togglePassVisibility('addCompEinvPass', this)">
-                                            <i class="bi bi-eye"></i>
-                                        </button>
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-2 d-grid">
-                                    <button type="button" class="btn btn-success btn-sm fw-semibold" style="padding: 0.48rem 0.5rem;" onclick="confirmAccountConnect('einv')">
-                                        Xong
-                                    </button>
-                                </div>
-                            </div>
-                            <div class="text-muted mt-1" style="font-size: 0.72rem;">
-                                <i class="bi bi-shield-lock text-success me-1"></i>Mật khẩu được mã hóa và ghi nhớ tự động cho những lần đồng bộ hóa đơn sau.
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Khối 2: Tài khoản Thuế điện tử -->
-                    <div class="account-connect-box mt-2">
-                        <div class="d-flex justify-content-between align-items-center">
-                            <div class="d-flex align-items-center gap-2">
-                                <span class="fw-bold text-dark" style="font-size: 0.86rem;">Tài khoản Thuế điện tử</span>
-                                <span id="badgeEtaxConnected" class="badge bg-success-subtle text-success border border-success-subtle d-none" style="font-size: 0.7rem;">
-                                    <i class="bi bi-check-circle-fill me-1"></i>Đã lưu kết nối
-                                </span>
-                            </div>
-                            <button type="button" class="btn-connect-account" id="btnConnectEtax" onclick="toggleAccountConnectSection('etax')">
-                                <i class="bi bi-link-45deg fs-6"></i>
-                                <span id="txtConnectEtax">Kết nối tài khoản</span>
-                            </button>
-                        </div>
-
-                        <div id="sectionConnectEtax" class="mt-3 pt-3 border-top d-none">
-                            <div class="row g-2 align-items-end">
-                                <div class="col-12 col-sm-5">
-                                    <label class="form-label small fw-semibold text-secondary mb-1" style="font-size: 0.76rem;">Tên đăng nhập Thuế điện tử</label>
-                                    <input type="text" id="addCompEtaxUser" class="form-control form-control-fdi" placeholder="VD: MST-QL" />
-                                </div>
-                                <div class="col-12 col-sm-5">
-                                    <label class="form-label small fw-semibold text-secondary mb-1" style="font-size: 0.76rem;">Mật khẩu Thuế điện tử</label>
-                                    <div class="input-group input-group-sm">
-                                        <input type="password" id="addCompEtaxPass" class="form-control form-control-fdi" placeholder="Nhập mật khẩu Thuế điện tử..." />
-                                        <button type="button" class="btn btn-outline-secondary border-subtle" onclick="togglePassVisibility('addCompEtaxPass', this)">
-                                            <i class="bi bi-eye"></i>
-                                        </button>
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-2 d-grid">
-                                    <button type="button" class="btn btn-success btn-sm fw-semibold" style="padding: 0.48rem 0.5rem;" onclick="confirmAccountConnect('etax')">
-                                        Xong
-                                    </button>
-                                </div>
-                            </div>
-                            <div class="text-muted mt-1" style="font-size: 0.72rem;">
-                                <i class="bi bi-shield-lock text-success me-1"></i>Ghi nhớ tài khoản Thuế điện tử đi kèm công ty này.
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="modal-footer">
-                    <button type="button" class="btn-fdi-back" data-bs-dismiss="modal">Quay lại</button>
-                    <button type="submit" class="btn-fdi-save" id="btnSubmitAddCompany">
-                        <span id="addCompSaveSpinner" class="spinner-border spinner-border-sm d-none me-1" role="status"></span>
-                        <span>Lưu công ty</span>
+            <div class="modal-body">
+                <!-- Chuyển đổi Loại hình: Doanh nghiệp vs Hộ kinh doanh (Bước 1) -->
+                <div class="business-type-switcher">
+                    <button type="button" class="btn-biz-type active" id="btnTypeDoanhNghiep" onclick="switchAddCompBusinessType('DoanhNghiep')">
+                        <i class="bi bi-buildings"></i> Công ty / Doanh nghiệp
+                    </button>
+                    <button type="button" class="btn-biz-type" id="btnTypeHoKinhDoanh" onclick="switchAddCompBusinessType('HoKinhDoanh')">
+                        <i class="bi bi-shop"></i> Hộ kinh doanh / Cá nhân KD
                     </button>
                 </div>
-            </form>
+
+                <!-- Thông báo trạng thái tra cứu / cảnh báo / lỗi -->
+                <div id="addCompAlertBox" class="alert d-none py-2 px-3 small mb-3"></div>
+
+                <!-- ============================================================== -->
+                <!-- PHẦN 1: FORM DOANH NGHIỆP TRUYỀN THỐNG                        -->
+                <!-- ============================================================== -->
+                <div id="sectionDoanhNghiep">
+                    <form id="formModalAddCompanyDN" onsubmit="submitModalAddCompanyDN(event)">
+                        <div class="row g-3">
+                            <div class="col-12 col-md-6">
+                                <label class="form-label-fdi" for="addCompTaxCode">
+                                    <span>Mã số thuế <span class="text-danger">(*)</span></span>
+                                    <a href="javascript:void(0)" onclick="triggerModalTaxLookup()" class="text-primary text-decoration-none fw-normal" style="font-size: 0.75rem;">
+                                        <span id="addCompLookupSpinner" class="spinner-border spinner-border-sm d-none me-1" style="width: 0.7rem; height: 0.7rem;"></span>
+                                        <i class="bi bi-search me-1" id="addCompLookupIcon"></i>Tra cứu MST
+                                    </a>
+                                </label>
+                                <input type="text" id="addCompTaxCode" class="form-control form-control-fdi" placeholder="Nhập mã số thuế 10 hoặc 13-14 số..." maxlength="20" required />
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label-fdi" for="addCompShortName">
+                                    <span>Tên gợi nhớ <span class="text-danger">(*)</span></span>
+                                </label>
+                                <input type="text" id="addCompShortName" class="form-control form-control-fdi" placeholder="Nhập tên viết tắt hoặc gợi nhớ..." maxlength="150" required />
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label-fdi" for="addCompCompanyName">
+                                    <span>Tên công ty đầy đủ <span class="text-danger">(*)</span></span>
+                                </label>
+                                <input type="text" id="addCompCompanyName" class="form-control form-control-fdi" placeholder="Tên công ty theo ĐKKD" maxlength="255" required />
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label-fdi" for="addCompRepresentative">
+                                    <span>Tên người đại diện / Giám đốc</span>
+                                </label>
+                                <input type="text" id="addCompRepresentative" class="form-control form-control-fdi" placeholder="Họ và tên giám đốc" maxlength="100" />
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label-fdi" for="addCompAccountant">
+                                    <span>Tên kế toán phụ trách</span>
+                                </label>
+                                <input type="text" id="addCompAccountant" class="form-control form-control-fdi" placeholder="Họ tên kế toán viên" maxlength="100" />
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label-fdi" for="addCompAddress">
+                                    <span>Địa chỉ trụ sở</span>
+                                </label>
+                                <input type="text" id="addCompAddress" class="form-control form-control-fdi" placeholder="Địa chỉ theo ĐKKD..." maxlength="500" />
+                            </div>
+                        </div>
+
+                        <!-- Khối kết nối HĐĐT & Thuế điện tử DN -->
+                        <div class="account-connect-box mt-3">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span class="fw-bold text-dark" style="font-size: 0.86rem;">Tài khoản Hóa đơn điện tử (hoadondientu.gdt.gov.vn)</span>
+                                <button type="button" class="btn-connect-account" id="btnConnectEinv" onclick="toggleAccountConnectSection('einv')">
+                                    <i class="bi bi-link-45deg fs-6"></i>
+                                    <span id="txtConnectEinv">Kết nối tài khoản</span>
+                                </button>
+                            </div>
+                            <div id="sectionConnectEinv" class="mt-3 pt-3 border-top d-none">
+                                <div class="row g-2 align-items-end">
+                                    <div class="col-12 col-sm-5">
+                                        <label class="form-label small text-secondary mb-1">Tên đăng nhập HĐĐT</label>
+                                        <input type="text" id="addCompEinvUser" class="form-control form-control-fdi" placeholder="Mặc định là MST" />
+                                    </div>
+                                    <div class="col-12 col-sm-5">
+                                        <label class="form-label small text-secondary mb-1">Mật khẩu HĐĐT</label>
+                                        <input type="password" id="addCompEinvPass" class="form-control form-control-fdi" placeholder="Mật khẩu..." />
+                                    </div>
+                                    <div class="col-12 col-sm-2 d-grid">
+                                        <button type="button" class="btn btn-success btn-sm fw-semibold" onclick="confirmAccountConnect('einv')">Xong</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="account-connect-box mt-2">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span class="fw-bold text-dark" style="font-size: 0.86rem;">Tài khoản Thuế điện tử (thuedientu.gdt.gov.vn)</span>
+                                <button type="button" class="btn-connect-account" id="btnConnectEtax" onclick="toggleAccountConnectSection('etax')">
+                                    <i class="bi bi-link-45deg fs-6"></i>
+                                    <span id="txtConnectEtax">Kết nối tài khoản</span>
+                                </button>
+                            </div>
+                            <div id="sectionConnectEtax" class="mt-3 pt-3 border-top d-none">
+                                <div class="row g-2 align-items-end">
+                                    <div class="col-12 col-sm-5">
+                                        <label class="form-label small text-secondary mb-1">Tên đăng nhập Thuế ĐT</label>
+                                        <input type="text" id="addCompEtaxUser" class="form-control form-control-fdi" placeholder="VD: MST-QL" />
+                                    </div>
+                                    <div class="col-12 col-sm-5">
+                                        <label class="form-label small text-secondary mb-1">Mật khẩu Thuế ĐT</label>
+                                        <input type="password" id="addCompEtaxPass" class="form-control form-control-fdi" placeholder="Mật khẩu..." />
+                                    </div>
+                                    <div class="col-12 col-sm-2 d-grid">
+                                        <button type="button" class="btn btn-success btn-sm fw-semibold" onclick="confirmAccountConnect('etax')">Xong</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+                            <button type="button" class="btn-fdi-back" data-bs-dismiss="modal">Quay lại</button>
+                            <button type="submit" class="btn-fdi-save" id="btnSubmitAddCompanyDN">
+                                <span id="addCompSaveSpinnerDN" class="spinner-border spinner-border-sm d-none me-1" role="status"></span>
+                                <span>Lưu công ty</span>
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- ============================================================== -->
+                <!-- PHẦN 2: WIZARD 4 BƯỚC CHO HỘ KINH DOANH                       -->
+                <!-- ============================================================== -->
+                <div id="sectionHoKinhDoanh" class="d-none">
+                    <!-- Thanh chỉ báo bước (Wizard Step Bar) -->
+                    <div class="hkd-wizard-steps">
+                        <div class="hkd-step-item completed" onclick="goToHkdStep(2)" id="stepTab1">
+                            <span class="hkd-step-num"><i class="bi bi-check"></i></span>
+                            <span>1. Loại hình</span>
+                        </div>
+                        <div class="hkd-step-divider"></div>
+                        <div class="hkd-step-item active" onclick="goToHkdStep(2)" id="stepTab2">
+                            <span class="hkd-step-num">2</span>
+                            <span>2. Thông tin & Ngành nghề</span>
+                        </div>
+                        <div class="hkd-step-divider"></div>
+                        <div class="hkd-step-item" onclick="goToHkdStep(3)" id="stepTab3">
+                            <span class="hkd-step-num">3</span>
+                            <span>3. Chọn nhóm thuế</span>
+                        </div>
+                        <div class="hkd-step-divider"></div>
+                        <div class="hkd-step-item" onclick="goToHkdStep(4)" id="stepTab4">
+                            <span class="hkd-step-num">4</span>
+                            <span>4. Xác nhận & Bộ sổ</span>
+                        </div>
+                    </div>
+
+                    <!-- BƯỚC 2: THÔNG TIN HỘ KINH DOANH & NGÀNH NGHỀ -->
+                    <div id="hkdStep2">
+                        <div class="card border-0 shadow-sm p-3 mb-3 bg-white" style="border-radius: 10px;">
+                            <h6 class="fw-bold text-dark border-bottom pb-2 mb-3">
+                                <i class="bi bi-person-badge me-1 text-primary"></i> Thông tin cơ bản Hộ kinh doanh
+                            </h6>
+                            <div class="row g-3">
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label-fdi" for="hkdBusinessName">
+                                        <span>Tên hộ kinh doanh <span class="text-danger">(*)</span></span>
+                                    </label>
+                                    <input type="text" id="hkdBusinessName" class="form-control form-control-fdi" placeholder="VD: HỘ KINH DOANH NGUYỄN VĂN A" required />
+                                </div>
+
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label-fdi" for="hkdOwnerName">
+                                        <span>Họ và tên chủ hộ kinh doanh <span class="text-danger">(*)</span></span>
+                                    </label>
+                                    <input type="text" id="hkdOwnerName" class="form-control form-control-fdi" placeholder="VD: NGUYỄN VĂN A" required />
+                                </div>
+
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label-fdi" for="hkdTaxCode">
+                                        <span>Mã số thuế / Số CCCD làm MST <span class="text-danger">(*)</span></span>
+                                        <small class="text-muted">CCCD/Định danh 12 số</small>
+                                    </label>
+                                    <input type="text" id="hkdTaxCode" class="form-control form-control-fdi" placeholder="MST hoặc 12 số CCCD..." maxlength="20" required />
+                                </div>
+
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label-fdi" for="hkdShortName">
+                                        <span>Tên gợi nhớ trên phần mềm <span class="text-danger">(*)</span></span>
+                                    </label>
+                                    <input type="text" id="hkdShortName" class="form-control form-control-fdi" placeholder="VD: HKD TIỆM BÁNH MINH TÂM" required />
+                                </div>
+
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label-fdi" for="hkdPhoneNumber">
+                                        <span>Số điện thoại liên hệ</span>
+                                    </label>
+                                    <input type="tel" id="hkdPhoneNumber" class="form-control form-control-fdi" placeholder="09xx..." />
+                                </div>
+
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label-fdi" for="hkdEmail">
+                                        <span>Email nhận thông báo thuế & hóa đơn</span>
+                                    </label>
+                                    <input type="email" id="hkdEmail" class="form-control form-control-fdi" placeholder="email@gmail.com" />
+                                </div>
+
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label-fdi" for="hkdAddress">
+                                        <span>Địa chỉ địa điểm kinh doanh <span class="text-danger">(*)</span></span>
+                                    </label>
+                                    <input type="text" id="hkdAddress" class="form-control form-control-fdi" placeholder="Số nhà, đường, phường/xã, quận/huyện, tỉnh/thành..." onblur="autoSuggestTaxAuthority()" required />
+                                </div>
+
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label-fdi" for="hkdTaxAuthority">
+                                        <span>Cơ quan thuế quản lý</span>
+                                        <span class="badge bg-light text-primary fw-normal border">Tự động gợi ý</span>
+                                    </label>
+                                    <input type="text" id="hkdTaxAuthority" class="form-control form-control-fdi" placeholder="Chi cục Thuế..." />
+                                </div>
+
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label-fdi" for="hkdStartDate">
+                                        <span>Ngày bắt đầu hoạt động kinh doanh</span>
+                                    </label>
+                                    <input type="date" id="hkdStartDate" class="form-control form-control-fdi" value="@DateTime.Today.ToString("yyyy-MM-dd")" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Chọn ngành nghề kinh doanh -->
+                        <div class="card border-0 shadow-sm p-3 mb-3 bg-white" style="border-radius: 10px;">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <h6 class="fw-bold text-dark mb-0">
+                                    <i class="bi bi-tag-fill me-1 text-primary"></i> Ngành nghề kinh doanh (Chọn một hoặc nhiều ngành) <span class="text-danger">(*)</span>
+                                </h6>
+                                <small class="text-muted"><i class="bi bi-info-circle me-1"></i>Tỷ lệ thuế theo Phụ lục I Thông tư 40/2021/TT-BTC</small>
+                            </div>
+                            <div class="industry-chip-container" id="industryChipsContainer">
+                                <!-- Nạp động bằng Javascript từ CSDL -->
+                            </div>
+                            <div class="small text-muted mt-2">
+                                <span class="fw-bold text-dark" id="lblSelectedIndustriesCount">Đã chọn: 0 ngành</span>. Thuế suất sẽ áp dụng riêng cho doanh thu của từng ngành.
+                            </div>
+                        </div>
+
+                        <!-- Doanh thu dự kiến & Gợi ý nhóm -->
+                        <div class="card border-0 shadow-sm p-3 bg-white" style="border-radius: 10px;">
+                            <h6 class="fw-bold text-dark border-bottom pb-2 mb-3">
+                                <i class="bi bi-cash-coin me-1 text-success"></i> Doanh thu & Phân tích quy mô
+                            </h6>
+                            <div class="row g-3 align-items-center">
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label-fdi" for="hkdEstimatedRevenue">
+                                        <span>Doanh thu năm dự kiến (VNĐ) <span class="text-danger">(*)</span></span>
+                                    </label>
+                                    <input type="text" id="hkdEstimatedRevenue" class="form-control form-control-fdi text-end fw-bold text-primary" placeholder="0" onblur="formatCurrencyInputHkd(this); triggerAutoRecommend();" oninput="triggerAutoRecommend();" />
+                                </div>
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label-fdi" for="hkdPreviousRevenue">
+                                        <span>Doanh thu thực tế năm trước liền kề (VNĐ)</span>
+                                    </label>
+                                    <input type="text" id="hkdPreviousRevenue" class="form-control form-control-fdi text-end fw-semibold text-secondary" placeholder="0" onblur="formatCurrencyInputHkd(this); triggerAutoRecommend();" oninput="triggerAutoRecommend();" />
+                                </div>
+                            </div>
+
+                            <!-- Alert Box Gợi ý nhóm tự động -->
+                            <div class="alert alert-info py-2 px-3 mt-3 mb-0 d-none" id="boxRecommendation">
+                                <div class="d-flex align-items-start gap-2">
+                                    <i class="bi bi-lightbulb-fill text-warning fs-5"></i>
+                                    <div>
+                                        <div class="fw-bold" id="recGroupName">Gợi ý phân loại: Nhóm 2</div>
+                                        <div class="small" id="recReason">Dựa trên mức doanh thu dự kiến, hệ thống gợi ý hộ kinh doanh áp dụng phương pháp phù hợp.</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Footer Step 2 -->
+                        <div class="d-flex justify-content-between mt-3 pt-2">
+                            <button type="button" class="btn-fdi-back" data-bs-dismiss="modal">Đóng</button>
+                            <button type="button" class="btn-fdi-next" onclick="validateAndGoToStep3()">
+                                Tiếp tục: Chọn nhóm thuế <i class="bi bi-arrow-right ms-1"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- BƯỚC 3: CHỌN NHÓM THUẾ (THẺ RADIO DẠNG CARD) -->
+                    <div id="hkdStep3" class="d-none">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <div>
+                                <h6 class="fw-bold text-dark mb-0">Chọn nhóm & Phương pháp tính thuế GTGT / TNCN</h6>
+                                <small class="text-muted">Căn cứ Thông tư 88/2021/TT-BTC, Thông tư 40/2021/TT-BTC và các văn bản hiện hành</small>
+                            </div>
+                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1" id="badgeRecommendedIndicator">
+                                <i class="bi bi-magic me-1"></i>Đã tự gợi ý nhóm phù hợp
+                            </span>
+                        </div>
+
+                        <!-- Thẻ 1: Nhóm 1 (Doanh thu <= Ngưỡng miễn thuế) -->
+                        <div class="hkd-group-card" id="cardGroup1" onclick="selectHkdGroup('Nhom1', 'MienThue')">
+                            <div class="d-flex align-items-start gap-3">
+                                <input type="radio" name="radioHkdGroup" id="radioGroup1" class="card-radio" />
+                                <div class="flex-grow-1">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <span class="group-title">Nhóm 1 – Doanh thu từ ngưỡng miễn thuế trở xuống</span>
+                                        <span class="badge bg-secondary-subtle text-secondary border">Miễn thuế</span>
+                                    </div>
+                                    <div class="group-condition">
+                                        <i class="bi bi-shield-check text-success me-1"></i>Điều kiện: Doanh thu năm từ <strong>500 triệu đồng trở xuống</strong> <span class="badge bg-warning-subtle text-dark" style="font-size: 0.68rem;">CẦN XÁC MINH</span>
+                                    </div>
+                                    <div class="tax-formula-grid">
+                                        <div><strong>Thuế GTGT:</strong> Không phải nộp thuế GTGT</div>
+                                        <div><strong>Thuế TNCN:</strong> Không phải nộp thuế TNCN (0%)</div>
+                                    </div>
+                                    <div class="ledger-list">
+                                        <i class="bi bi-journal-bookmark me-1 text-primary"></i><strong>Sổ kế toán cần theo dõi:</strong>
+                                        <span class="ledger-badge">S1a-HKD</span> Sổ chi tiết doanh thu bán hàng hóa, dịch vụ
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Thẻ 2: Nhóm 2 - Phương pháp 1 (Tỷ lệ %) -->
+                        <div class="hkd-group-card" id="cardGroup2_PP1" onclick="selectHkdGroup('Nhom2', 'PP1_TyLe')">
+                            <div class="d-flex align-items-start gap-3">
+                                <input type="radio" name="radioHkdGroup" id="radioGroup2_PP1" class="card-radio" />
+                                <div class="flex-grow-1">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <span class="group-title">Nhóm 2 – Phương pháp 1: Tỷ lệ % trên doanh thu</span>
+                                        <span class="badge bg-primary-subtle text-primary border">Phổ biến</span>
+                                    </div>
+                                    <div class="group-condition">
+                                        <i class="bi bi-graph-up me-1 text-primary"></i>Điều kiện: Doanh thu năm trên ngưỡng miễn thuế đến <strong>3 tỷ đồng</strong>
+                                    </div>
+                                    <div class="tax-formula-grid">
+                                        <div><strong>Thuế GTGT:</strong> Tỷ lệ % × Doanh thu (theo ngành)</div>
+                                        <div><strong>Thuế TNCN:</strong> Tỷ lệ % × Doanh thu (phần vượt ngưỡng nếu có)</div>
+                                    </div>
+                                    <div class="ledger-list">
+                                        <i class="bi bi-journal-bookmark me-1 text-primary"></i><strong>Sổ kế toán cần theo dõi:</strong>
+                                        <span class="ledger-badge">S2a-HKD</span> Sổ chi tiết doanh thu bán hàng hóa, dịch vụ theo tỷ lệ %
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Thẻ 3: Nhóm 2 - Phương pháp 2 (Doanh thu - Chi phí 15%) -->
+                        <div class="hkd-group-card" id="cardGroup2_PP2" onclick="selectHkdGroup('Nhom2', 'PP2_ChiPhi')">
+                            <div class="d-flex align-items-start gap-3">
+                                <input type="radio" name="radioHkdGroup" id="radioGroup2_PP2" class="card-radio" />
+                                <div class="flex-grow-1">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <span class="group-title">Nhóm 2 – Phương pháp 2: Doanh thu trừ chi phí (Thuế suất 15%)</span>
+                                        <span class="badge bg-info-subtle text-info border">Kê khai chi phí</span>
+                                    </div>
+                                    <div class="group-condition">
+                                        <i class="bi bi-calculator me-1 text-info"></i>Điều kiện: Doanh thu năm trên ngưỡng miễn thuế đến <strong>3 tỷ đồng</strong>
+                                    </div>
+                                    <div class="tax-formula-grid">
+                                        <div><strong>Thuế GTGT:</strong> Tỷ lệ % × Doanh thu</div>
+                                        <div><strong>Thuế TNCN:</strong> <strong>15% × (Doanh thu − Chi phí hợp lý)</strong></div>
+                                    </div>
+                                    <div class="ledger-list">
+                                        <i class="bi bi-journal-bookmark me-1 text-primary"></i><strong>Sổ kế toán cần theo dõi:</strong>
+                                        <span class="ledger-badge">S2b-HKD</span> <span class="ledger-badge">S2c-HKD</span> <span class="ledger-badge">S2d-HKD</span> <span class="ledger-badge">S2e-HKD</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Thẻ 4: Nhóm 3 (Doanh thu trên 3 tỷ) -->
+                        <div class="hkd-group-card" id="cardGroup3" onclick="selectHkdGroup('Nhom3', 'PP3_ChiPhi')">
+                            <div class="d-flex align-items-start gap-3">
+                                <input type="radio" name="radioHkdGroup" id="radioGroup3" class="card-radio" />
+                                <div class="flex-grow-1">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <span class="group-title">Nhóm 3 – Doanh thu năm trên 3 tỷ đồng</span>
+                                        <span class="badge bg-warning-subtle text-dark border">Quy mô lớn</span>
+                                    </div>
+                                    <div class="group-condition">
+                                        <i class="bi bi-award me-1 text-warning"></i>Điều kiện: Doanh thu năm <strong>trên 3 tỷ đồng</strong>
+                                    </div>
+                                    <div class="tax-formula-grid">
+                                        <div><strong>Thuế GTGT:</strong> Tỷ lệ % × Doanh thu</div>
+                                        <div><strong>Thuế TNCN:</strong> Thuế suất × (Doanh thu − Chi phí)</div>
+                                        <div class="col-span-2 text-primary fw-semibold" style="grid-column: span 2;">
+                                            <i class="bi bi-arrow-right-short"></i>Thuế suất TNCN: <strong>3–50 tỷ: 17%</strong>; <strong>trên 50 tỷ: 20%</strong>
+                                        </div>
+                                    </div>
+                                    <div class="ledger-list">
+                                        <i class="bi bi-journal-bookmark me-1 text-primary"></i><strong>Sổ kế toán cần theo dõi:</strong>
+                                        <span class="ledger-badge">S2b-HKD</span> <span class="ledger-badge">S2c-HKD</span> <span class="ledger-badge">S2d-HKD</span> <span class="ledger-badge">S2e-HKD</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Dòng chung cuối mọi thẻ: Thuế khác & Sổ S3a-HKD -->
+                        <div class="card border border-warning-subtle bg-warning-subtle bg-opacity-25 p-3 rounded-3 mt-3">
+                            <div class="form-check mb-0">
+                                <input class="form-check-input" type="checkbox" id="hkdHasOtherTaxes" />
+                                <label class="form-check-label small fw-semibold text-dark" for="hkdHasOtherTaxes">
+                                    <i class="bi bi-exclamation-circle text-warning me-1"></i>Hộ kinh doanh chịu các loại thuế khác (ví dụ: thuế tài nguyên, bảo vệ môi trường, tiêu thụ đặc biệt...)
+                                </label>
+                                <div class="text-muted small ps-4 mt-1">
+                                    -> Tự động kích hoạt theo dõi thêm <strong>Sổ S3a-HKD</strong> (Sổ theo dõi tình hình thực hiện nghĩa vụ thuế khác với NSNN).
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Footer Step 3 -->
+                        <div class="d-flex justify-content-between mt-3 pt-2">
+                            <button type="button" class="btn-fdi-back" onclick="goToHkdStep(2)">
+                                <i class="bi bi-arrow-left me-1"></i> Quay lại Thông tin
+                            </button>
+                            <button type="button" class="btn-fdi-next" onclick="validateAndGoToStep4()">
+                                Tiếp tục: Xác nhận & Bộ sổ <i class="bi bi-arrow-right ms-1"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- BƯỚC 4: XÁC NHẬN & LƯU HỒ SƠ -->
+                    <div id="hkdStep4" class="d-none">
+                        <div class="hkd-summary-box mb-3">
+                            <div class="d-flex align-items-center gap-2 border-bottom pb-2 mb-3">
+                                <i class="bi bi-check-circle-fill text-success fs-5"></i>
+                                <h6 class="fw-bold text-dark mb-0">Bảng tóm tắt hồ sơ thiết lập Hộ kinh doanh</h6>
+                            </div>
+
+                            <div class="hkd-summary-row">
+                                <div class="hkd-summary-label">Tên hộ kinh doanh:</div>
+                                <div class="hkd-summary-val" id="sumBusinessName">--</div>
+                            </div>
+                            <div class="hkd-summary-row">
+                                <div class="hkd-summary-label">Mã số thuế / Số CCCD:</div>
+                                <div class="hkd-summary-val text-primary" id="sumTaxCode">--</div>
+                            </div>
+                            <div class="hkd-summary-row">
+                                <div class="hkd-summary-label">Chủ hộ kinh doanh:</div>
+                                <div class="hkd-summary-val" id="sumOwnerName">--</div>
+                            </div>
+                            <div class="hkd-summary-row">
+                                <div class="hkd-summary-label">Địa chỉ kinh doanh:</div>
+                                <div class="hkd-summary-val" id="sumAddress">--</div>
+                            </div>
+                            <div class="hkd-summary-row">
+                                <div class="hkd-summary-label">Cơ quan thuế quản lý:</div>
+                                <div class="hkd-summary-val" id="sumTaxAuthority">--</div>
+                            </div>
+                            <div class="hkd-summary-row">
+                                <div class="hkd-summary-label">Ngành nghề & Tỷ lệ thuế:</div>
+                                <div class="hkd-summary-val text-success" id="sumIndustries">--</div>
+                            </div>
+                            <div class="hkd-summary-row">
+                                <div class="hkd-summary-label">Nhóm tính thuế áp dụng:</div>
+                                <div class="hkd-summary-val text-primary" id="sumGroupName">--</div>
+                            </div>
+                            <div class="hkd-summary-row">
+                                <div class="hkd-summary-label">Phương pháp tính thuế:</div>
+                                <div class="hkd-summary-val" id="sumMethodName">--</div>
+                            </div>
+                            <div class="hkd-summary-row">
+                                <div class="hkd-summary-label">Công thức tính thuế GTGT:</div>
+                                <div class="hkd-summary-val" id="sumVatFormula">--</div>
+                            </div>
+                            <div class="hkd-summary-row">
+                                <div class="hkd-summary-label">Công thức tính thuế TNCN:</div>
+                                <div class="hkd-summary-val text-danger" id="sumPitFormula">--</div>
+                            </div>
+                            <div class="hkd-summary-row">
+                                <div class="hkd-summary-label">Bộ sổ kế toán tự động tạo:</div>
+                                <div class="hkd-summary-val" id="sumLedgers">--</div>
+                            </div>
+                            <div class="hkd-summary-row">
+                                <div class="hkd-summary-label">Tờ khai thuế gắn kèm:</div>
+                                <div class="hkd-summary-val" id="sumTaxForm">Mẫu 01/CNKD (Thông tư 40/2021/TT-BTC)</div>
+                            </div>
+                            <div class="hkd-summary-row">
+                                <div class="hkd-summary-label">Thời hạn ổn định phương pháp:</div>
+                                <div class="hkd-summary-val" id="sumStability">02 năm liên tục theo quy định pháp luật</div>
+                            </div>
+                        </div>
+
+                        <!-- Khối tài khoản kết nối HĐĐT cho Hộ kinh doanh (Tùy chọn) -->
+                        <div class="account-connect-box mb-3">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span class="fw-bold text-dark" style="font-size: 0.86rem;">Kết nối tài khoản Hóa đơn điện tử Hộ KD (nếu có)</span>
+                                <button type="button" class="btn-connect-account" id="btnConnectHkdEinv" onclick="toggleAccountConnectSection('hkdEinv')">
+                                    <i class="bi bi-link-45deg fs-6"></i>
+                                    <span id="txtConnectHkdEinv">Kết nối</span>
+                                </button>
+                            </div>
+                            <div id="sectionConnectHkdEinv" class="mt-2 pt-2 border-top d-none">
+                                <div class="row g-2">
+                                    <div class="col-6">
+                                        <input type="text" id="hkdEinvUser" class="form-control form-control-fdi" placeholder="Tên đăng nhập HĐĐT" />
+                                    </div>
+                                    <div class="col-6">
+                                        <input type="password" id="hkdEinvPass" class="form-control form-control-fdi" placeholder="Mật khẩu HĐĐT" />
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Lưu ý pháp lý bắt buộc -->
+                        <div class="alert alert-light border small text-muted mb-3 py-2 px-3">
+                            <i class="bi bi-info-circle text-primary me-1"></i>
+                            <strong>Lưu ý:</strong> <em>Phần mềm hỗ trợ phân loại; người nộp thuế chịu trách nhiệm xác định nhóm và phương pháp tính thuế theo đúng thực tế hoạt động và văn bản pháp luật hiện hành.</em>
+                        </div>
+
+                        <!-- Footer Step 4 -->
+                        <div class="d-flex justify-content-between mt-3 pt-2 border-top">
+                            <button type="button" class="btn-fdi-back" onclick="goToHkdStep(3)">
+                                <i class="bi bi-arrow-left me-1"></i> Quay lại Chọn nhóm
+                            </button>
+                            <button type="button" class="btn-fdi-save" id="btnSubmitAddHkd" onclick="submitModalAddHouseholdBusiness()">
+                                <span id="addHkdSaveSpinner" class="spinner-border spinner-border-sm d-none me-1" role="status"></span>
+                                <i class="bi bi-check2-circle me-1"></i> Lưu Hộ kinh doanh
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
 </div>
 
 <script>
     const addCompanyXsrfToken = '@antiXsrfTokenModal';
-    let addCompLookupTimer = null;
+    let hkdConfigCatalog = null;
+    let selectedHkdGroup = 'Nhom2';
+    let selectedHkdMethod = 'PP1_TyLe';
+    let currentHkdStep = 2;
 
+    // 1. Mở modal
     function openAddCompanyModal(prefillTaxCode) {
         const modalEl = document.getElementById('modalAddCompany');
         if (!modalEl) return;
 
-        // Reset form nếu mở mới
-        const form = document.getElementById('formModalAddCompany');
-        if (form) form.reset();
+        // Reset forms
+        document.getElementById('formModalAddCompanyDN')?.reset();
         switchAddCompBusinessType('DoanhNghiep');
+        goToHkdStep(2);
 
         const alertBox = document.getElementById('addCompAlertBox');
         if (alertBox) alertBox.className = 'alert d-none py-2 px-3 small mb-3';
 
-        document.getElementById('sectionConnectEinv')?.classList.add('d-none');
-        document.getElementById('sectionConnectEtax')?.classList.add('d-none');
-        document.getElementById('badgeEinvConnected')?.classList.add('d-none');
-        document.getElementById('badgeEtaxConnected')?.classList.add('d-none');
-        document.getElementById('btnConnectEinv')?.classList.remove('connected');
-        document.getElementById('btnConnectEtax')?.classList.remove('connected');
-        const txtEinv = document.getElementById('txtConnectEinv');
-        if (txtEinv) txtEinv.textContent = 'Kết nối tài khoản';
-        const txtEtax = document.getElementById('txtConnectEtax');
-        if (txtEtax) txtEtax.textContent = 'Kết nối tài khoản';
+        // Tải cấu hình ngành nghề & nhóm thuế cho HKD
+        loadHouseholdCatalog();
 
         if (prefillTaxCode) {
             const taxInput = document.getElementById('addCompTaxCode');
@@ -385,175 +916,398 @@
         modal.show();
     }
 
+    // 2. Chuyển đổi Doanh nghiệp vs Hộ kinh doanh
     function switchAddCompBusinessType(type) {
-        const hiddenInput = document.getElementById('addCompBusinessType');
         const btnDN = document.getElementById('btnTypeDoanhNghiep');
         const btnHKD = document.getElementById('btnTypeHoKinhDoanh');
-        const lblName = document.getElementById('lblAddCompCompanyName');
-        const inputName = document.getElementById('addCompCompanyName');
-
-        if (hiddenInput) hiddenInput.value = type;
+        const secDN = document.getElementById('sectionDoanhNghiep');
+        const secHKD = document.getElementById('sectionHoKinhDoanh');
+        const subTitle = document.getElementById('subTitleAddCompany');
 
         if (type === 'HoKinhDoanh') {
             btnDN?.classList.remove('active');
             btnHKD?.classList.add('active');
-            if (lblName) lblName.textContent = 'Tên hộ kinh doanh';
-            if (inputName) inputName.placeholder = 'Nhập tên hộ kinh doanh';
+            secDN?.classList.add('d-none');
+            secHKD?.classList.remove('d-none');
+            if (subTitle) subTitle.textContent = 'Phân nhóm quy mô, gán bộ sổ S1a/S2a-S2e/S3a-HKD và tờ khai 01/CNKD';
         } else {
             btnHKD?.classList.remove('active');
             btnDN?.classList.add('active');
-            if (lblName) lblName.textContent = 'Tên công ty';
-            if (inputName) inputName.placeholder = 'Nhập tên công ty';
+            secHKD?.classList.add('d-none');
+            secDN?.classList.remove('d-none');
+            if (subTitle) subTitle.textContent = 'Phân loại & gán bộ sổ kế toán, tờ khai thuế theo đúng luật định';
         }
     }
 
-    function toggleAccountConnectSection(which) {
-        const secId = which === 'einv' ? 'sectionConnectEinv' : 'sectionConnectEtax';
-        const sec = document.getElementById(secId);
-        if (!sec) return;
-
-        const isHidden = sec.classList.contains('d-none');
-        if (isHidden) {
-            sec.classList.remove('d-none');
-            const taxCode = document.getElementById('addCompTaxCode')?.value.trim() || '';
-            if (which === 'einv') {
-                const einvUser = document.getElementById('addCompEinvUser');
-                if (einvUser && !einvUser.value && taxCode) einvUser.value = taxCode;
-                einvUser?.focus();
-            } else {
-                const etaxUser = document.getElementById('addCompEtaxUser');
-                if (etaxUser && !etaxUser.value && taxCode) etaxUser.value = taxCode + '-QL';
-                etaxUser?.focus();
-            }
-        } else {
-            sec.classList.add('d-none');
-        }
-    }
-
-    function confirmAccountConnect(which) {
-        if (which === 'einv') {
-            const user = document.getElementById('addCompEinvUser')?.value.trim();
-            const pass = document.getElementById('addCompEinvPass')?.value;
-            const badge = document.getElementById('badgeEinvConnected');
-            const btn = document.getElementById('btnConnectEinv');
-            const txt = document.getElementById('txtConnectEinv');
-            if (user || pass) {
-                badge?.classList.remove('d-none');
-                btn?.classList.add('connected');
-                if (txt) txt.textContent = 'Đã kết nối (' + (user || 'HĐĐT') + ')';
-            }
-            document.getElementById('sectionConnectEinv')?.classList.add('d-none');
-        } else {
-            const user = document.getElementById('addCompEtaxUser')?.value.trim();
-            const pass = document.getElementById('addCompEtaxPass')?.value;
-            const badge = document.getElementById('badgeEtaxConnected');
-            const btn = document.getElementById('btnConnectEtax');
-            const txt = document.getElementById('txtConnectEtax');
-            if (user || pass) {
-                badge?.classList.remove('d-none');
-                btn?.classList.add('connected');
-                if (txt) txt.textContent = 'Đã kết nối (' + (user || 'Thuế ĐT') + ')';
-            }
-            document.getElementById('sectionConnectEtax')?.classList.add('d-none');
-        }
-    }
-
-    function togglePassVisibility(inputId, btn) {
-        const inp = document.getElementById(inputId);
-        if (!inp) return;
-        const icon = btn.querySelector('i');
-        if (inp.type === 'password') {
-            inp.type = 'text';
-            if (icon) icon.className = 'bi bi-eye-slash';
-        } else {
-            inp.type = 'password';
-            if (icon) icon.className = 'bi bi-eye';
-        }
-    }
-
-    async function triggerModalTaxLookup() {
-        const taxInput = document.getElementById('addCompTaxCode');
-        if (!taxInput) return;
-        const rawCode = taxInput.value.trim();
-        if (rawCode.length < 10) return;
-
-        const spinner = document.getElementById('addCompLookupSpinner');
-        const icon = document.getElementById('addCompLookupIcon');
-        const alertBox = document.getElementById('addCompAlertBox');
-
-        spinner?.classList.remove('d-none');
-        icon?.classList.add('d-none');
-
+    // 3. Tải danh mục ngành nghề & nhóm từ Backend
+    async function loadHouseholdCatalog() {
+        if (hkdConfigCatalog) return;
         try {
-            const res = await fetch('/TaxAccount/LookupApi?taxCode=' + encodeURIComponent(rawCode));
+            const res = await fetch('/HouseholdBusiness/GetCatalog');
             const data = await res.json();
             if (data && data.success) {
-                const compNameInput = document.getElementById('addCompCompanyName');
-                const shortNameInput = document.getElementById('addCompShortName');
-                const addrInput = document.getElementById('addCompAddress');
-                const einvUser = document.getElementById('addCompEinvUser');
-
-                if (compNameInput && data.companyName) {
-                    compNameInput.value = data.companyName;
-                }
-                if (shortNameInput && !shortNameInput.value.trim()) {
-                    shortNameInput.value = data.shortName || data.companyName || rawCode;
-                }
-                if (addrInput && data.address) {
-                    addrInput.value = data.address;
-                }
-                if (einvUser && !einvUser.value.trim()) {
-                    einvUser.value = data.taxCode || rawCode;
-                }
-
-                if (alertBox) {
-                    alertBox.className = 'alert alert-success py-2 px-3 small mb-3';
-                    alertBox.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i>Đã tự động điền thông tin từ Cổng Thuế: <strong>' + (data.companyName || rawCode) + '</strong>';
-                }
+                hkdConfigCatalog = data.data;
+                renderIndustryChips(hkdConfigCatalog.industryList);
             }
         } catch (err) {
-            // Không chặn người dùng nhập tay nếu offline
-        } finally {
-            spinner?.classList.add('d-none');
-            icon?.classList.remove('d-none');
+            console.warn('Lỗi tải danh mục ngành nghề HKD:', err);
         }
     }
 
-    document.addEventListener('DOMContentLoaded', function () {
-        const taxInput = document.getElementById('addCompTaxCode');
-        if (taxInput) {
-            taxInput.addEventListener('input', function () {
-                const val = this.value.trim();
-                if (addCompLookupTimer) clearTimeout(addCompLookupTimer);
-                if (val.length >= 10 && val.length <= 14) {
-                    addCompLookupTimer = setTimeout(() => {
-                        const compName = document.getElementById('addCompCompanyName')?.value.trim();
-                        if (!compName) {
-                            triggerModalTaxLookup();
-                        }
-                    }, 550);
-                }
-            });
+    function renderIndustryChips(list) {
+        const container = document.getElementById('industryChipsContainer');
+        if (!container || !list) return;
 
-            taxInput.addEventListener('keydown', function (e) {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    triggerModalTaxLookup();
-                }
-            });
+        let html = '';
+        list.forEach((item, index) => {
+            const isChecked = index === 0 ? 'checked' : '';
+            const isSelected = index === 0 ? 'selected' : '';
+            html += `
+                <label class="industry-chip ${isSelected}" id="chip_${item.industryCode}" onclick="toggleIndustryChip('${item.industryCode}')">
+                    <input type="checkbox" value="${item.industryCode}" ${isChecked} class="d-none" id="chk_${item.industryCode}">
+                    <span>${item.IndustryName || item.industryName}</span>
+                    <span class="badge bg-primary-subtle text-primary border" style="font-size: 0.7rem;">GTGT: ${item.VatRate || item.vatRate}% | TNCN: ${item.PitRate || item.pitRate}%</span>
+                </label>
+            `;
+        });
+        container.innerHTML = html;
+        updateSelectedIndustriesCount();
+    }
+
+    function toggleIndustryChip(code) {
+        const chk = document.getElementById('chk_' + code);
+        const chip = document.getElementById('chip_' + code);
+        if (!chk || !chip) return;
+
+        chk.checked = !chk.checked;
+        if (chk.checked) {
+            chip.classList.add('selected');
+        } else {
+            chip.classList.remove('selected');
         }
-    });
+        updateSelectedIndustriesCount();
+    }
 
-    async function submitModalAddCompany(e) {
+    function updateSelectedIndustriesCount() {
+        const count = document.querySelectorAll('#industryChipsContainer input[type="checkbox"]:checked').length;
+        const lbl = document.getElementById('lblSelectedIndustriesCount');
+        if (lbl) lbl.textContent = 'Đã chọn: ' + count + ' ngành';
+    }
+
+    // 4. Gợi ý cơ quan thuế theo địa chỉ
+    function autoSuggestTaxAuthority() {
+        const addr = document.getElementById('hkdAddress')?.value.trim() || '';
+        const taxAuth = document.getElementById('hkdTaxAuthority');
+        if (!taxAuth || !addr) return;
+
+        const lower = addr.toLowerCase();
+        let suggested = '';
+        if (lower.includes('bình tân')) suggested = 'Chi cục Thuế Quận Bình Tân';
+        else if (lower.includes('thủ đức')) suggested = 'Chi cục Thuế Thành phố Thủ Đức';
+        else if (lower.includes('quận 1') || lower.includes('q1')) suggested = 'Chi cục Thuế Quận 1';
+        else if (lower.includes('quận 3') || lower.includes('q3')) suggested = 'Chi cục Thuế Quận 3';
+        else if (lower.includes('quận 5') || lower.includes('q5')) suggested = 'Chi cục Thuế Quận 5';
+        else if (lower.includes('quận 7') || lower.includes('q7')) suggested = 'Chi cục Thuế Quận 7';
+        else if (lower.includes('quận 8') || lower.includes('q8')) suggested = 'Chi cục Thuế Quận 8';
+        else if (lower.includes('quận 10') || lower.includes('q10')) suggested = 'Chi cục Thuế Quận 10';
+        else if (lower.includes('gò vấp')) suggested = 'Chi cục Thuế Quận Gò Vấp';
+        else if (lower.includes('tân bình')) suggested = 'Chi cục Thuế Quận Tân Bình';
+        else if (lower.includes('tân phú')) suggested = 'Chi cục Thuế Quận Tân Phú';
+        else if (lower.includes('bình chánh')) suggested = 'Chi cục Thuế Huyện Bình Chánh';
+        else if (lower.includes('cầu giấy')) suggested = 'Chi cục Thuế Quận Cầu Giấy';
+        else if (lower.includes('đống đa')) suggested = 'Chi cục Thuế Quận Đống Đa';
+        else if (lower.includes('ba đình')) suggested = 'Chi cục Thuế Quận Ba Đình';
+        else suggested = 'Chi cục Thuế quản lý địa bàn';
+
+        if (!taxAuth.value || taxAuth.value === 'Chi cục Thuế quản lý địa bàn') {
+            taxAuth.value = suggested;
+        }
+    }
+
+    // 5. Tự động gợi ý nhóm dựa trên doanh thu
+    let autoRecTimer = null;
+    function triggerAutoRecommend() {
+        if (autoRecTimer) clearTimeout(autoRecTimer);
+        autoRecTimer = setTimeout(async () => {
+            const est = parseVndInput(document.getElementById('hkdEstimatedRevenue')?.value || '0');
+            const prev = parseVndInput(document.getElementById('hkdPreviousRevenue')?.value || '0');
+            const rev = est > 0 ? est : prev;
+
+            const box = document.getElementById('boxRecommendation');
+            const recName = document.getElementById('recGroupName');
+            const recReason = document.getElementById('recReason');
+
+            if (rev <= 0) {
+                box?.classList.add('d-none');
+                return;
+            }
+
+            try {
+                const res = await fetch('/HouseholdBusiness/RecommendGroup', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ estimatedAnnualRevenue: est, previousYearRevenue: prev })
+                });
+                const data = await res.json();
+                if (data && data.success && data.data) {
+                    const r = data.data;
+                    if (box) box.classList.remove('d-none');
+                    if (recName) recName.textContent = 'Gợi ý phân loại: ' + r.recommendedGroupName;
+                    if (recReason) recReason.textContent = r.reason + (r.warningMessage ? ' (' + r.warningMessage + ')' : '');
+
+                    // Đặt lựa chọn mặc định theo gợi ý
+                    selectHkdGroup(r.recommendedGroupCode, r.recommendedMethodCode, false);
+                }
+            } catch (err) { }
+        }, 300);
+    }
+
+    // 6. Chọn nhóm và phương pháp ở Bước 3
+    function selectHkdGroup(groupCode, methodCode, updateVisual = true) {
+        selectedHkdGroup = groupCode;
+        selectedHkdMethod = methodCode;
+
+        // Bỏ active tất cả cards
+        document.querySelectorAll('.hkd-group-card').forEach(c => c.classList.remove('active'));
+        document.querySelectorAll('.card-radio').forEach(r => r.checked = false);
+
+        let activeCardId = 'cardGroup1';
+        let radioId = 'radioGroup1';
+        if (groupCode === 'Nhom1') {
+            activeCardId = 'cardGroup1';
+            radioId = 'radioGroup1';
+        } else if (groupCode === 'Nhom2') {
+            if (methodCode === 'PP2_ChiPhi') {
+                activeCardId = 'cardGroup2_PP2';
+                radioId = 'radioGroup2_PP2';
+            } else {
+                activeCardId = 'cardGroup2_PP1';
+                radioId = 'radioGroup2_PP1';
+            }
+        } else {
+            activeCardId = 'cardGroup3';
+            radioId = 'radioGroup3';
+        }
+
+        const activeCard = document.getElementById(activeCardId);
+        const radio = document.getElementById(radioId);
+        if (activeCard) activeCard.classList.add('active');
+        if (radio) radio.checked = true;
+    }
+
+    // 7. Điều hướng giữa các bước Wizard
+    function goToHkdStep(step) {
+        currentHkdStep = step;
+        document.getElementById('hkdStep2')?.classList.add('d-none');
+        document.getElementById('hkdStep3')?.classList.add('d-none');
+        document.getElementById('hkdStep4')?.classList.add('d-none');
+
+        // Cập nhật tab active
+        for (let s = 2; s <= 4; s++) {
+            const tab = document.getElementById('stepTab' + s);
+            if (!tab) continue;
+            tab.classList.remove('active', 'completed');
+            if (s < step) {
+                tab.classList.add('completed');
+                tab.querySelector('.hkd-step-num').innerHTML = '<i class="bi bi-check"></i>';
+            } else if (s === step) {
+                tab.classList.add('active');
+                tab.querySelector('.hkd-step-num').textContent = s;
+            } else {
+                tab.querySelector('.hkd-step-num').textContent = s;
+            }
+        }
+
+        if (step === 2) {
+            document.getElementById('hkdStep2')?.classList.remove('d-none');
+        } else if (step === 3) {
+            document.getElementById('hkdStep3')?.classList.remove('d-none');
+        } else if (step === 4) {
+            document.getElementById('hkdStep4')?.classList.remove('d-none');
+            buildAndDisplaySummary();
+        }
+    }
+
+    function validateAndGoToStep3() {
+        const bName = document.getElementById('hkdBusinessName')?.value.trim();
+        const oName = document.getElementById('hkdOwnerName')?.value.trim();
+        const tCode = document.getElementById('hkdTaxCode')?.value.trim();
+        const sName = document.getElementById('hkdShortName')?.value.trim();
+        const addr = document.getElementById('hkdAddress')?.value.trim();
+
+        const selectedInds = document.querySelectorAll('#industryChipsContainer input[type="checkbox"]:checked');
+
+        const alertBox = document.getElementById('addCompAlertBox');
+
+        if (!bName || !oName || !tCode || !sName || !addr) {
+            if (alertBox) {
+                alertBox.className = 'alert alert-danger py-2 px-3 small mb-3';
+                alertBox.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i>Vui lòng điền đầy đủ các trường thông tin bắt buộc (*).';
+            }
+            return;
+        }
+
+        if (selectedInds.length === 0) {
+            if (alertBox) {
+                alertBox.className = 'alert alert-danger py-2 px-3 small mb-3';
+                alertBox.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i>Vui lòng chọn ít nhất một ngành nghề kinh doanh.';
+            }
+            return;
+        }
+
+        if (alertBox) alertBox.className = 'alert d-none py-2 px-3 small mb-3';
+        goToHkdStep(3);
+    }
+
+    function validateAndGoToStep4() {
+        if (!selectedHkdGroup || !selectedHkdMethod) {
+            alert('Vui lòng chọn nhóm và phương pháp tính thuế cho hộ kinh doanh.');
+            return;
+        }
+        goToHkdStep(4);
+    }
+
+    // 8. Xây dựng dữ liệu tóm tắt Bước 4
+    async function buildAndDisplaySummary() {
+        const bName = document.getElementById('hkdBusinessName')?.value.trim() || '';
+        const oName = document.getElementById('hkdOwnerName')?.value.trim() || '';
+        const tCode = document.getElementById('hkdTaxCode')?.value.trim() || '';
+        const addr = document.getElementById('hkdAddress')?.value.trim() || '';
+        const taxAuth = document.getElementById('hkdTaxAuthority')?.value.trim() || 'Chi cục Thuế quản lý địa bàn';
+        const est = parseVndInput(document.getElementById('hkdEstimatedRevenue')?.value || '0');
+        const hasOther = document.getElementById('hkdHasOtherTaxes')?.checked || false;
+
+        const selectedIndCodes = [];
+        document.querySelectorAll('#industryChipsContainer input[type="checkbox"]:checked').forEach(c => {
+            selectedIndCodes.push(c.value);
+        });
+
+        document.getElementById('sumBusinessName').textContent = bName;
+        document.getElementById('sumTaxCode').textContent = tCode;
+        document.getElementById('sumOwnerName').textContent = oName;
+        document.getElementById('sumAddress').textContent = addr;
+        document.getElementById('sumTaxAuthority').textContent = taxAuth;
+
+        try {
+            const res = await fetch('/HouseholdBusiness/BuildSummary', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    businessName: bName,
+                    ownerName: oName,
+                    taxCode: tCode,
+                    businessAddress: addr,
+                    taxAuthority: taxAuth,
+                    estimatedAnnualRevenue: est,
+                    selectedIndustryCodes: selectedIndCodes,
+                    selectedGroup: selectedHkdGroup,
+                    selectedMethod: selectedHkdMethod,
+                    hasOtherTaxes: hasOther
+                })
+            });
+            const data = await res.json();
+            if (data && data.success && data.data) {
+                const s = data.data;
+                document.getElementById('sumGroupName').textContent = s.groupName;
+                document.getElementById('sumMethodName').textContent = s.methodName;
+                document.getElementById('sumVatFormula').textContent = s.vatFormula;
+                document.getElementById('sumPitFormula').textContent = s.pitFormula;
+                document.getElementById('sumIndustries').innerHTML = s.selectedIndustriesWithRates.join('<br>');
+                document.getElementById('sumLedgers').innerHTML = s.generatedLedgers.map(l => '<span class="badge bg-secondary-subtle text-secondary me-1">' + l + '</span>').join(' ');
+            }
+        } catch (err) { }
+    }
+
+    // 9. Submit Lưu Hộ kinh doanh
+    async function submitModalAddHouseholdBusiness() {
+        const bName = document.getElementById('hkdBusinessName')?.value.trim();
+        const oName = document.getElementById('hkdOwnerName')?.value.trim();
+        const tCode = document.getElementById('hkdTaxCode')?.value.trim();
+        const sName = document.getElementById('hkdShortName')?.value.trim();
+        const phone = document.getElementById('hkdPhoneNumber')?.value.trim();
+        const email = document.getElementById('hkdEmail')?.value.trim();
+        const addr = document.getElementById('hkdAddress')?.value.trim();
+        const taxAuth = document.getElementById('hkdTaxAuthority')?.value.trim();
+        const sDate = document.getElementById('hkdStartDate')?.value;
+        const est = parseVndInput(document.getElementById('hkdEstimatedRevenue')?.value || '0');
+        const prev = parseVndInput(document.getElementById('hkdPreviousRevenue')?.value || '0');
+        const hasOther = document.getElementById('hkdHasOtherTaxes')?.checked || false;
+
+        const einvUser = document.getElementById('hkdEinvUser')?.value.trim();
+        const einvPass = document.getElementById('hkdEinvPass')?.value;
+
+        const selectedIndCodes = [];
+        document.querySelectorAll('#industryChipsContainer input[type="checkbox"]:checked').forEach(c => {
+            selectedIndCodes.push(c.value);
+        });
+
+        const alertBox = document.getElementById('addCompAlertBox');
+        const btnSave = document.getElementById('btnSubmitAddHkd');
+        const spinner = document.getElementById('addHkdSaveSpinner');
+
+        btnSave.disabled = true;
+        spinner?.classList.remove('d-none');
+
+        try {
+            const res = await fetch('/HouseholdBusiness/Create', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'RequestVerificationToken': addCompanyXsrfToken
+                },
+                body: JSON.stringify({
+                    businessType: 'HoKinhDoanh',
+                    taxCode: tCode,
+                    businessName: bName,
+                    shortName: sName,
+                    ownerName: oName,
+                    idNumber: tCode,
+                    businessAddress: addr,
+                    phoneNumber: phone,
+                    email: email,
+                    businessStartDate: sDate,
+                    taxAuthority: taxAuth,
+                    estimatedAnnualRevenue: est,
+                    previousYearRevenue: prev,
+                    selectedIndustryCodes: selectedIndCodes,
+                    selectedGroup: selectedHkdGroup,
+                    selectedMethod: selectedHkdMethod,
+                    hasOtherTaxes: hasOther,
+                    eInvoiceUsername: einvUser,
+                    eInvoicePassword: einvPass
+                })
+            });
+
+            const data = await res.json();
+            if (data && data.success) {
+                window.location.reload();
+            } else {
+                if (alertBox) {
+                    alertBox.className = 'alert alert-danger py-2 px-3 small mb-3';
+                    alertBox.textContent = data.message || 'Không thể lưu hộ kinh doanh.';
+                }
+                goToHkdStep(2); // Quay lại bước 2 để sửa
+            }
+        } catch (err) {
+            if (alertBox) {
+                alertBox.className = 'alert alert-danger py-2 px-3 small mb-3';
+                alertBox.textContent = 'Lỗi kết nối máy chủ: ' + err.message;
+            }
+        } finally {
+            btnSave.disabled = false;
+            spinner?.classList.add('d-none');
+        }
+    }
+
+    // 10. Submit Doanh nghiệp truyền thống
+    async function submitModalAddCompanyDN(e) {
         e.preventDefault();
-
         const taxCode = document.getElementById('addCompTaxCode')?.value.trim() || '';
         let shortName = document.getElementById('addCompShortName')?.value.trim() || '';
         let companyName = document.getElementById('addCompCompanyName')?.value.trim() || '';
         const accountantName = document.getElementById('addCompAccountant')?.value.trim() || '';
         const representative = document.getElementById('addCompRepresentative')?.value.trim() || '';
         const address = document.getElementById('addCompAddress')?.value.trim() || '';
-        const businessType = document.getElementById('addCompBusinessType')?.value || 'DoanhNghiep';
 
         const einvUser = document.getElementById('addCompEinvUser')?.value.trim() || '';
         const einvPass = document.getElementById('addCompEinvPass')?.value || '';
@@ -561,31 +1315,10 @@
         const etaxPass = document.getElementById('addCompEtaxPass')?.value || '';
 
         const alertBox = document.getElementById('addCompAlertBox');
+        const btnSubmit = document.getElementById('btnSubmitAddCompanyDN');
+        const spinner = document.getElementById('addCompSaveSpinnerDN');
 
-        if (!taxCode || taxCode.length < 10) {
-            if (alertBox) {
-                alertBox.className = 'alert alert-danger py-2 px-3 small mb-3';
-                alertBox.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i>Vui lòng nhập Mã số thuế hợp lệ (từ 10 đến 14 ký tự).';
-            }
-            document.getElementById('addCompTaxCode')?.focus();
-            return;
-        }
-
-        if (!shortName && !companyName) {
-            if (alertBox) {
-                alertBox.className = 'alert alert-danger py-2 px-3 small mb-3';
-                alertBox.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i>Vui lòng nhập Tên gợi nhớ (*) hoặc Tên công ty.';
-            }
-            document.getElementById('addCompShortName')?.focus();
-            return;
-        }
-
-        if (!companyName) companyName = shortName;
-        if (!shortName) shortName = companyName;
-
-        const btnSubmit = document.getElementById('btnSubmitAddCompany');
-        const spinner = document.getElementById('addCompSaveSpinner');
-        if (btnSubmit) btnSubmit.disabled = true;
+        btnSubmit.disabled = true;
         spinner?.classList.remove('d-none');
 
         try {
@@ -596,7 +1329,7 @@
                     'RequestVerificationToken': addCompanyXsrfToken
                 },
                 body: JSON.stringify({
-                    businessType: businessType,
+                    businessType: 'DoanhNghiep',
                     taxCode: taxCode,
                     shortName: shortName,
                     accountantName: accountantName,
@@ -616,7 +1349,7 @@
             } else {
                 if (alertBox) {
                     alertBox.className = 'alert alert-danger py-2 px-3 small mb-3';
-                    alertBox.textContent = (data && data.message) ? data.message : 'Không thể lưu công ty. Vui lòng kiểm tra lại.';
+                    alertBox.textContent = (data && data.message) ? data.message : 'Không thể lưu công ty.';
                 }
             }
         } catch (err) {
@@ -625,8 +1358,63 @@
                 alertBox.textContent = 'Lỗi kết nối máy chủ: ' + err.message;
             }
         } finally {
-            if (btnSubmit) btnSubmit.disabled = false;
+            btnSubmit.disabled = false;
             spinner?.classList.add('d-none');
+        }
+    }
+
+    // Helper functions
+    function formatCurrencyInputHkd(elem) {
+        var raw = (elem.value || '').replace(/[^\d]/g, '');
+        var num = parseInt(raw, 10) || 0;
+        elem.value = num > 0 ? num.toLocaleString('vi-VN') : '';
+    }
+
+    function parseVndInput(val) {
+        if (!val) return 0;
+        var raw = val.toString().replace(/[^\d]/g, '');
+        return parseFloat(raw) || 0;
+    }
+
+    function toggleAccountConnectSection(which) {
+        const secId = which === 'einv' ? 'sectionConnectEinv' : (which === 'hkdEinv' ? 'sectionConnectHkdEinv' : 'sectionConnectEtax');
+        const sec = document.getElementById(secId);
+        sec?.classList.toggle('d-none');
+    }
+
+    function confirmAccountConnect(which) {
+        toggleAccountConnectSection(which);
+    }
+
+    async function triggerModalTaxLookup() {
+        const taxInput = document.getElementById('addCompTaxCode');
+        if (!taxInput) return;
+        const rawCode = taxInput.value.trim();
+        if (rawCode.length < 10) return;
+
+        const spinner = document.getElementById('addCompLookupSpinner');
+        const icon = document.getElementById('addCompLookupIcon');
+        const alertBox = document.getElementById('addCompAlertBox');
+
+        spinner?.classList.remove('d-none');
+        icon?.classList.add('d-none');
+
+        try {
+            const res = await fetch('/TaxAccount/LookupApi?taxCode=' + encodeURIComponent(rawCode));
+            const data = await res.json();
+            if (data && data.success) {
+                if (data.companyName) document.getElementById('addCompCompanyName').value = data.companyName;
+                if (data.shortName) document.getElementById('addCompShortName').value = data.shortName;
+                if (data.address) document.getElementById('addCompAddress').value = data.address;
+                if (alertBox) {
+                    alertBox.className = 'alert alert-success py-2 px-3 small mb-3';
+                    alertBox.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i>Đã tự động điền thông tin: <strong>' + (data.companyName || rawCode) + '</strong>';
+                }
+            }
+        } catch (err) { }
+        finally {
+            spinner?.classList.add('d-none');
+            icon?.classList.remove('d-none');
         }
     }
 </script>

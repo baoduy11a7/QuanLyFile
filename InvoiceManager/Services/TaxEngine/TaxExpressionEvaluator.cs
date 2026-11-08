@@ -388,3 +388,4 @@ namespace InvoiceManager.Services.TaxEngine
         private static string NormalizeKey(string k) => k.Trim().ToUpperInvariant();
     }
 }
+
