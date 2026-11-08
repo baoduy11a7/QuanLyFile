@@ -421,29 +421,63 @@
                             </div>
                         </div>
 
-                        <!-- Khối kết nối HĐĐT & Thuế điện tử DN -->
-                        <div class="account-connect-box mt-3">
-                            <div class="d-flex justify-content-between align-items-center">
-                                <span class="fw-bold text-dark" style="font-size: 0.86rem;">Tài khoản Hóa đơn điện tử (hoadondientu.gdt.gov.vn)</span>
-                                <button type="button" class="btn-connect-account" id="btnConnectEinv" onclick="toggleAccountConnectSection('einv')">
-                                    <i class="bi bi-link-45deg fs-6"></i>
-                                    <span id="txtConnectEinv">Kết nối tài khoản</span>
-                                </button>
+                        <!-- Khối kết nối HĐĐT Cổng Tổng cục Thuế (Bắt buộc để đồng bộ hóa đơn) -->
+                        <div class="account-connect-box mt-3 border border-2 border-primary-subtle" style="background: #f8fbff; border-radius: 10px; padding: 1rem;">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <div>
+                                    <span class="fw-bold text-dark" style="font-size: 0.9rem;">
+                                        <i class="bi bi-shield-check text-primary me-1"></i> Tài khoản Hóa đơn điện tử (hoadondientu.gdt.gov.vn)
+                                    </span>
+                                    <span class="badge bg-danger ms-2" style="font-size: 0.68rem;">Bắt buộc kết nối</span>
+                                    <div class="text-muted small mt-1">Đăng nhập tài khoản Cổng Thuế thành công để hệ thống kích hoạt tự động đồng bộ hóa đơn</div>
+                                </div>
+                                <span id="badgeEinvStatusDN" class="badge bg-warning-subtle text-warning border border-warning-subtle py-1 px-2" style="font-size: 0.75rem;">
+                                    <i class="bi bi-shield-lock me-1"></i> Chưa xác thực
+                                </span>
                             </div>
-                            <div id="sectionConnectEinv" class="mt-3 pt-3 border-top d-none">
+
+                            <div id="sectionConnectEinv" class="pt-2 border-top">
                                 <div class="row g-2 align-items-end">
-                                    <div class="col-12 col-sm-5">
-                                        <label class="form-label small text-secondary mb-1">Tên đăng nhập HĐĐT</label>
-                                        <input type="text" id="addCompEinvUser" class="form-control form-control-fdi" placeholder="Mặc định là MST" />
+                                    <div class="col-12 col-sm-4">
+                                        <label class="form-label small fw-semibold text-secondary mb-1">Tên đăng nhập HĐĐT <span class="text-danger">(*)</span></label>
+                                        <input type="text" id="addCompEinvUser" class="form-control form-control-sm form-control-fdi" placeholder="Mặc định là MST" />
                                     </div>
-                                    <div class="col-12 col-sm-5">
-                                        <label class="form-label small text-secondary mb-1">Mật khẩu HĐĐT</label>
-                                        <input type="password" id="addCompEinvPass" class="form-control form-control-fdi" placeholder="Mật khẩu..." />
+                                    <div class="col-12 col-sm-4">
+                                        <label class="form-label small fw-semibold text-secondary mb-1">Mật khẩu Cổng Thuế <span class="text-danger">(*)</span></label>
+                                        <div class="input-group input-group-sm">
+                                            <input type="password" id="addCompEinvPass" class="form-control form-control-fdi" placeholder="Mật khẩu Cổng Thuế..." />
+                                            <button class="btn btn-outline-secondary" type="button" onclick="togglePassVisibility('addCompEinvPass', this)">
+                                                <i class="bi bi-eye"></i>
+                                            </button>
+                                        </div>
                                     </div>
-                                    <div class="col-12 col-sm-2 d-grid">
-                                        <button type="button" class="btn btn-success btn-sm fw-semibold" onclick="confirmAccountConnect('einv')">Xong</button>
+                                    <div class="col-12 col-sm-4">
+                                        <label class="form-label small fw-semibold text-secondary mb-1">Mã xác thực Captcha</label>
+                                        <div class="d-flex gap-1 align-items-center">
+                                            <input type="text" id="addCompEinvCaptchaCode" class="form-control form-control-sm text-uppercase font-monospace fw-bold" placeholder="Mã..." style="width: 80px;" maxlength="10" />
+                                            <div id="addCompEinvCaptchaContainer" class="d-inline-flex align-items-center justify-content-center bg-white border rounded px-1" style="height: 31px; min-width: 75px; overflow: hidden;">
+                                                <span class="text-muted" style="font-size: 0.72rem;">Tự động OCR</span>
+                                            </div>
+                                            <button type="button" class="btn btn-outline-secondary btn-sm" id="btnRefreshEinvCaptcha" onclick="loadEinvCaptcha('dn')" title="Lấy mã Captcha mới">
+                                                <i class="bi bi-arrow-clockwise"></i>
+                                            </button>
+                                            <input type="hidden" id="addCompEinvCaptchaKey" value="" />
+                                        </div>
                                     </div>
                                 </div>
+
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 pt-2 border-top">
+                                    <div class="small text-muted">
+                                        <i class="bi bi-info-circle me-1 text-primary"></i>Hệ thống tự động giải Captcha bằng AI OCR. Bạn chỉ cần nhập mật khẩu và bấm nút bên phải.
+                                    </div>
+                                    <button type="button" class="btn btn-primary btn-sm fw-bold px-3 py-1 shadow-sm" id="btnVerifyEinvLoginDN" onclick="verifyGovLogin('dn')">
+                                        <span id="spinnerVerifyEinvDN" class="spinner-border spinner-border-sm d-none me-1" role="status"></span>
+                                        <i class="bi bi-box-arrow-in-right me-1" id="iconVerifyEinvDN"></i>
+                                        <span id="textVerifyEinvDN">Đăng nhập & Xác thực Cổng Thuế</span>
+                                    </button>
+                                </div>
+
+                                <div id="alertVerifyEinvDN" class="alert d-none py-2 px-3 small mt-2 mb-0 rounded-3"></div>
                             </div>
                         </div>
 
@@ -452,7 +486,7 @@
                                 <span class="fw-bold text-dark" style="font-size: 0.86rem;">Tài khoản Thuế điện tử (thuedientu.gdt.gov.vn)</span>
                                 <button type="button" class="btn-connect-account" id="btnConnectEtax" onclick="toggleAccountConnectSection('etax')">
                                     <i class="bi bi-link-45deg fs-6"></i>
-                                    <span id="txtConnectEtax">Kết nối tài khoản</span>
+                                    <span id="txtConnectEtax">Tùy chọn kết nối</span>
                                 </button>
                             </div>
                             <div id="sectionConnectEtax" class="mt-3 pt-3 border-top d-none">
@@ -628,6 +662,66 @@
                                         <div class="small" id="recReason">Dựa trên mức doanh thu dự kiến, hệ thống gợi ý hộ kinh doanh áp dụng phương pháp phù hợp.</div>
                                     </div>
                                 </div>
+                            </div>
+                        </div>
+
+                        <!-- Khối kết nối HĐĐT Hộ KD Cổng Tổng cục Thuế (Bắt buộc để đồng bộ hóa đơn) -->
+                        <div class="card border border-2 border-primary-subtle shadow-sm p-3 mt-3 bg-white" style="border-radius: 10px; background: #f8fbff !important;">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <div>
+                                    <h6 class="fw-bold text-dark mb-0">
+                                        <i class="bi bi-shield-check text-primary me-1"></i> Tài khoản Hóa đơn điện tử Cổng Thuế (hoadondientu.gdt.gov.vn)
+                                        <span class="badge bg-danger ms-2" style="font-size: 0.68rem;">Bắt buộc kết nối</span>
+                                    </h6>
+                                    <div class="text-muted small mt-1">Đăng nhập tài khoản Cổng Thuế thành công để hệ thống kích hoạt tự động đồng bộ hóa đơn cho Hộ kinh doanh</div>
+                                </div>
+                                <span id="badgeEinvStatusHKD" class="badge bg-warning-subtle text-warning border border-warning-subtle py-1 px-2" style="font-size: 0.75rem;">
+                                    <i class="bi bi-shield-lock me-1"></i> Chưa xác thực
+                                </span>
+                            </div>
+
+                            <div id="sectionConnectHkdEinv" class="pt-2 border-top">
+                                <div class="row g-2 align-items-end">
+                                    <div class="col-12 col-sm-4">
+                                        <label class="form-label small fw-semibold text-secondary mb-1">Tên đăng nhập HĐĐT <span class="text-danger">(*)</span></label>
+                                        <input type="text" id="hkdEinvUser" class="form-control form-control-sm form-control-fdi" placeholder="Mặc định là MST / CCCD" />
+                                    </div>
+                                    <div class="col-12 col-sm-4">
+                                        <label class="form-label small fw-semibold text-secondary mb-1">Mật khẩu Cổng Thuế <span class="text-danger">(*)</span></label>
+                                        <div class="input-group input-group-sm">
+                                            <input type="password" id="hkdEinvPass" class="form-control form-control-fdi" placeholder="Mật khẩu Cổng Thuế..." />
+                                            <button class="btn btn-outline-secondary" type="button" onclick="togglePassVisibility('hkdEinvPass', this)">
+                                                <i class="bi bi-eye"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-4">
+                                        <label class="form-label small fw-semibold text-secondary mb-1">Mã xác thực Captcha</label>
+                                        <div class="d-flex gap-1 align-items-center">
+                                            <input type="text" id="hkdEinvCaptchaCode" class="form-control form-control-sm text-uppercase font-monospace fw-bold" placeholder="Mã..." style="width: 80px;" maxlength="10" />
+                                            <div id="hkdEinvCaptchaContainer" class="d-inline-flex align-items-center justify-content-center bg-white border rounded px-1" style="height: 31px; min-width: 75px; overflow: hidden;">
+                                                <span class="text-muted" style="font-size: 0.72rem;">Tự động OCR</span>
+                                            </div>
+                                            <button type="button" class="btn btn-outline-secondary btn-sm" id="btnRefreshHkdCaptcha" onclick="loadEinvCaptcha('hkd')" title="Lấy mã Captcha mới">
+                                                <i class="bi bi-arrow-clockwise"></i>
+                                            </button>
+                                            <input type="hidden" id="hkdEinvCaptchaKey" value="" />
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 pt-2 border-top">
+                                    <div class="small text-muted">
+                                        <i class="bi bi-info-circle me-1 text-primary"></i>Hệ thống tự động giải Captcha bằng AI OCR. Bạn chỉ cần nhập mật khẩu và bấm nút bên phải.
+                                    </div>
+                                    <button type="button" class="btn btn-primary btn-sm fw-bold px-3 py-1 shadow-sm" id="btnVerifyEinvLoginHKD" onclick="verifyGovLogin('hkd')">
+                                        <span id="spinnerVerifyEinvHKD" class="spinner-border spinner-border-sm d-none me-1" role="status"></span>
+                                        <i class="bi bi-box-arrow-in-right me-1" id="iconVerifyEinvHKD"></i>
+                                        <span id="textVerifyEinvHKD">Đăng nhập & Xác thực Cổng Thuế</span>
+                                    </button>
+                                </div>
+
+                                <div id="alertVerifyEinvHKD" class="alert d-none py-2 px-3 small mt-2 mb-0 rounded-3"></div>
                             </div>
                         </div>
 
@@ -841,25 +935,12 @@
                                 <div class="hkd-summary-label">Thời hạn ổn định phương pháp:</div>
                                 <div class="hkd-summary-val" id="sumStability">02 năm liên tục theo quy định pháp luật</div>
                             </div>
-                        </div>
-
-                        <!-- Khối tài khoản kết nối HĐĐT cho Hộ kinh doanh (Tùy chọn) -->
-                        <div class="account-connect-box mb-3">
-                            <div class="d-flex justify-content-between align-items-center">
-                                <span class="fw-bold text-dark" style="font-size: 0.86rem;">Kết nối tài khoản Hóa đơn điện tử Hộ KD (nếu có)</span>
-                                <button type="button" class="btn-connect-account" id="btnConnectHkdEinv" onclick="toggleAccountConnectSection('hkdEinv')">
-                                    <i class="bi bi-link-45deg fs-6"></i>
-                                    <span id="txtConnectHkdEinv">Kết nối</span>
-                                </button>
-                            </div>
-                            <div id="sectionConnectHkdEinv" class="mt-2 pt-2 border-top d-none">
-                                <div class="row g-2">
-                                    <div class="col-6">
-                                        <input type="text" id="hkdEinvUser" class="form-control form-control-fdi" placeholder="Tên đăng nhập HĐĐT" />
-                                    </div>
-                                    <div class="col-6">
-                                        <input type="password" id="hkdEinvPass" class="form-control form-control-fdi" placeholder="Mật khẩu HĐĐT" />
-                                    </div>
+                            <div class="hkd-summary-row">
+                                <div class="hkd-summary-label">Tài khoản Cổng Tổng cục Thuế:</div>
+                                <div class="hkd-summary-val" id="sumEinvStatus">
+                                    <span class="badge bg-warning-subtle text-warning border border-warning-subtle">
+                                        <i class="bi bi-shield-lock me-1"></i> Chưa xác thực
+                                    </span>
                                 </div>
                             </div>
                         </div>
@@ -894,6 +975,211 @@
     let selectedHkdMethod = 'PP1_TyLe';
     let currentHkdStep = 2;
 
+    let isEinvVerifiedDN = false;
+    let isEinvVerifiedHKD = false;
+
+    function resetVerifyStatus(type) {
+        const isDn = type === 'dn';
+        const badge = document.getElementById(isDn ? 'badgeEinvStatusDN' : 'badgeEinvStatusHKD');
+        const alertBox = document.getElementById(isDn ? 'alertVerifyEinvDN' : 'alertVerifyEinvHKD');
+        const btn = document.getElementById(isDn ? 'btnVerifyEinvLoginDN' : 'btnVerifyEinvLoginHKD');
+        const textSpan = document.getElementById(isDn ? 'textVerifyEinvDN' : 'textVerifyEinvHKD');
+
+        if (badge) {
+            badge.className = 'badge bg-warning-subtle text-warning border border-warning-subtle py-1 px-2';
+            badge.innerHTML = '<i class="bi bi-shield-lock me-1"></i> Chưa xác thực';
+        }
+        if (alertBox) {
+            alertBox.className = 'alert d-none py-2 px-3 small mt-2 mb-0 rounded-3';
+            alertBox.innerHTML = '';
+        }
+        if (btn) {
+            btn.className = 'btn btn-primary btn-sm fw-bold px-3 py-1 shadow-sm';
+            btn.disabled = false;
+        }
+        if (textSpan) {
+            textSpan.textContent = 'Đăng nhập & Xác thực Cổng Thuế';
+        }
+    }
+
+    function togglePassVisibility(inputId, btn) {
+        const inp = document.getElementById(inputId);
+        const icon = btn.querySelector('i');
+        if (!inp) return;
+        if (inp.type === 'password') {
+            inp.type = 'text';
+            if (icon) icon.className = 'bi bi-eye-slash';
+        } else {
+            inp.type = 'password';
+            if (icon) icon.className = 'bi bi-eye';
+        }
+    }
+
+    async function loadEinvCaptcha(type) {
+        const containerId = type === 'dn' ? 'addCompEinvCaptchaContainer' : 'hkdEinvCaptchaContainer';
+        const keyId = type === 'dn' ? 'addCompEinvCaptchaKey' : 'hkdEinvCaptchaKey';
+        const codeId = type === 'dn' ? 'addCompEinvCaptchaCode' : 'hkdEinvCaptchaCode';
+        const container = document.getElementById(containerId);
+
+        if (container) {
+            container.innerHTML = '<span class="spinner-border spinner-border-sm text-primary" role="status"></span>';
+        }
+
+        try {
+            const res = await fetch('/TaxAccount/GetGovCaptcha?provider=Gdt');
+            const data = await res.json();
+            if (data && data.success) {
+                const keyEl = document.getElementById(keyId);
+                if (keyEl) keyEl.value = data.key || '';
+
+                if (container) {
+                    if (data.isSvg && data.svgContent) {
+                        container.innerHTML = data.svgContent;
+                        const svg = container.querySelector('svg');
+                        if (svg) {
+                            svg.style.maxHeight = '28px';
+                            svg.style.width = 'auto';
+                            svg.style.display = 'block';
+                        }
+                    } else if (data.imageBase64) {
+                        container.innerHTML = `<img src="${data.imageBase64}" alt="Captcha" style="max-height: 28px; max-width: 100%;" />`;
+                    }
+                }
+
+                const codeInput = document.getElementById(codeId);
+                if (codeInput) {
+                    if (data.autoCode) {
+                        codeInput.value = data.autoCode;
+                    } else {
+                        codeInput.value = '';
+                    }
+                }
+            } else {
+                if (container) {
+                    container.innerHTML = '<span class="text-danger small" style="font-size:0.68rem;">Lỗi tải</span>';
+                }
+            }
+        } catch (e) {
+            if (container) {
+                container.innerHTML = '<span class="text-danger small" style="font-size:0.68rem;">Lỗi kết nối</span>';
+            }
+        }
+    }
+
+    async function verifyGovLogin(type) {
+        const isDn = type === 'dn';
+        const taxCode = (isDn ? document.getElementById('addCompTaxCode')?.value : document.getElementById('hkdTaxCode')?.value || '').trim();
+        let username = (isDn ? document.getElementById('addCompEinvUser')?.value : document.getElementById('hkdEinvUser')?.value || '').trim();
+        const password = isDn ? document.getElementById('addCompEinvPass')?.value : document.getElementById('hkdEinvPass')?.value || '';
+        const captchaCode = (isDn ? document.getElementById('addCompEinvCaptchaCode')?.value : document.getElementById('hkdEinvCaptchaCode')?.value || '').trim();
+        const captchaKey = (isDn ? document.getElementById('addCompEinvCaptchaKey')?.value : document.getElementById('hkdEinvCaptchaKey')?.value || '').trim();
+
+        const alertBox = document.getElementById(isDn ? 'alertVerifyEinvDN' : 'alertVerifyEinvHKD');
+        const badge = document.getElementById(isDn ? 'badgeEinvStatusDN' : 'badgeEinvStatusHKD');
+        const btn = document.getElementById(isDn ? 'btnVerifyEinvLoginDN' : 'btnVerifyEinvLoginHKD');
+        const spinner = document.getElementById(isDn ? 'spinnerVerifyEinvDN' : 'spinnerVerifyEinvHKD');
+        const icon = document.getElementById(isDn ? 'iconVerifyEinvDN' : 'iconVerifyEinvHKD');
+        const textSpan = document.getElementById(isDn ? 'textVerifyEinvDN' : 'textVerifyEinvHKD');
+
+        if (!taxCode) {
+            if (alertBox) {
+                alertBox.className = 'alert alert-danger py-2 px-3 small mt-2 mb-0 rounded-3';
+                alertBox.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i>Vui lòng nhập Mã số thuế trước khi xác thực tài khoản Cổng Thuế.';
+            }
+            return;
+        }
+
+        if (!password) {
+            if (alertBox) {
+                alertBox.className = 'alert alert-danger py-2 px-3 small mt-2 mb-0 rounded-3';
+                alertBox.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i>Vui lòng nhập Mật khẩu tài khoản Cổng Thuế (hoadondientu.gdt.gov.vn).';
+            }
+            (isDn ? document.getElementById('addCompEinvPass') : document.getElementById('hkdEinvPass'))?.focus();
+            return;
+        }
+
+        if (!username) username = taxCode;
+
+        if (btn) btn.disabled = true;
+        spinner?.classList.remove('d-none');
+        icon?.classList.add('d-none');
+        if (textSpan) textSpan.textContent = 'Đang đăng nhập Cổng Thuế...';
+        if (alertBox) {
+            alertBox.className = 'alert alert-info py-2 px-3 small mt-2 mb-0 rounded-3';
+            alertBox.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status"></span>Đang kết nối và đăng nhập Cổng Tổng cục Thuế (hoadondientu.gdt.gov.vn)...';
+        }
+
+        try {
+            const res = await fetch('/TaxAccount/VerifyGovLogin', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'RequestVerificationToken': addCompanyXsrfToken
+                },
+                body: JSON.stringify({
+                    taxCode: taxCode,
+                    username: username,
+                    password: password,
+                    captchaCode: captchaCode,
+                    captchaKey: captchaKey,
+                    provider: 'Gdt'
+                })
+            });
+
+            const data = await res.json();
+            if (data && data.success) {
+                if (isDn) isEinvVerifiedDN = true; else isEinvVerifiedHKD = true;
+
+                if (badge) {
+                    badge.className = 'badge bg-success text-white py-1 px-2';
+                    badge.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i> Đã kết nối & Đăng nhập thành công';
+                }
+
+                if (alertBox) {
+                    alertBox.className = 'alert alert-success py-2 px-3 small mt-2 mb-0 rounded-3';
+                    alertBox.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i><strong>Đăng nhập Cổng Thuế thành công!</strong> Tài khoản đã được xác thực hợp lệ và sẵn sàng tự động đồng bộ hóa đơn.';
+                }
+
+                if (btn) {
+                    btn.className = 'btn btn-success btn-sm fw-bold px-3 py-1 shadow-sm';
+                }
+                if (textSpan) textSpan.textContent = 'Đã kết nối thành công ✓';
+
+                const sumEinv = document.getElementById('sumEinvStatus');
+                if (sumEinv) {
+                    sumEinv.innerHTML = '<span class="badge bg-success text-white"><i class="bi bi-check-circle-fill me-1"></i>Đã kết nối Cổng Thuế thành công</span>';
+                }
+            } else {
+                if (isDn) isEinvVerifiedDN = false; else isEinvVerifiedHKD = false;
+
+                if (badge) {
+                    badge.className = 'badge bg-danger-subtle text-danger border border-danger-subtle py-1 px-2';
+                    badge.innerHTML = '<i class="bi bi-x-circle-fill me-1"></i> Đăng nhập thất bại';
+                }
+
+                if (alertBox) {
+                    alertBox.className = 'alert alert-danger py-2 px-3 small mt-2 mb-0 rounded-3';
+                    alertBox.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-1"></i><strong>Đăng nhập thất bại:</strong> ${data.message || 'Mật khẩu hoặc thông tin xác thực không đúng'}. Vui lòng thử lại.`;
+                }
+
+                if (textSpan) textSpan.textContent = 'Đăng nhập & Xác thực lại';
+                if (btn) btn.className = 'btn btn-primary btn-sm fw-bold px-3 py-1 shadow-sm';
+
+                loadEinvCaptcha(type);
+            }
+        } catch (err) {
+            if (alertBox) {
+                alertBox.className = 'alert alert-danger py-2 px-3 small mt-2 mb-0 rounded-3';
+                alertBox.innerHTML = '<i class="bi bi-wifi-off me-1"></i>Lỗi kết nối máy chủ: ' + err.message;
+            }
+            if (textSpan) textSpan.textContent = 'Thử lại kết nối';
+        } finally {
+            if (btn) btn.disabled = false;
+            spinner?.classList.add('d-none');
+            icon?.classList.remove('d-none');
+        }
+    }
+
     // 1. Mở modal
     function openAddCompanyModal(prefillTaxCode) {
         const modalEl = document.getElementById('modalAddCompany');
@@ -901,6 +1187,11 @@
 
         // Reset forms
         document.getElementById('formModalAddCompanyDN')?.reset();
+        isEinvVerifiedDN = false;
+        isEinvVerifiedHKD = false;
+        resetVerifyStatus('dn');
+        resetVerifyStatus('hkd');
+
         switchAddCompBusinessType('DoanhNghiep');
         goToHkdStep(2);
 
@@ -914,9 +1205,15 @@
             const taxInput = document.getElementById('addCompTaxCode');
             if (taxInput) {
                 taxInput.value = prefillTaxCode;
+                const einvUser = document.getElementById('addCompEinvUser');
+                if (einvUser) einvUser.value = prefillTaxCode;
                 setTimeout(() => triggerModalTaxLookup(), 200);
             }
         }
+
+        // Tự động tải captcha sẵn sàng cho cả Doanh nghiệp và HKD
+        loadEinvCaptcha('dn');
+        loadEinvCaptcha('hkd');
 
         const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
         modal.show();
@@ -1194,6 +1491,15 @@
         document.getElementById('sumAddress').textContent = addr;
         document.getElementById('sumTaxAuthority').textContent = taxAuth;
 
+        const sumEinv = document.getElementById('sumEinvStatus');
+        if (sumEinv) {
+            if (isEinvVerifiedHKD) {
+                sumEinv.innerHTML = '<span class="badge bg-success text-white py-1 px-2"><i class="bi bi-check-circle-fill me-1"></i>Đã kết nối & Đăng nhập thành công</span>';
+            } else {
+                sumEinv.innerHTML = '<span class="badge bg-danger text-white py-1 px-2"><i class="bi bi-exclamation-triangle-fill me-1"></i>Chưa kết nối Cổng Thuế (Bắt buộc)</span>';
+            }
+        }
+
         try {
             const res = await fetch('/HouseholdBusiness/BuildSummary', {
                 method: 'POST',
@@ -1226,6 +1532,19 @@
 
     // 9. Submit Lưu Hộ kinh doanh
     async function submitModalAddHouseholdBusiness() {
+        const alertBox = document.getElementById('addCompAlertBox');
+
+        // BẮT BUỘC: Đã kết nối và đăng nhập thành công Cổng Tổng cục Thuế
+        if (!isEinvVerifiedHKD) {
+            if (alertBox) {
+                alertBox.className = 'alert alert-danger py-2 px-3 small mb-3';
+                alertBox.innerHTML = '<i class="bi bi-shield-lock-fill me-1"></i><strong>Yêu cầu bắt buộc:</strong> Bạn phải kết nối và đăng nhập thành công tài khoản Hóa đơn điện tử Cổng Thuế (hoadondientu.gdt.gov.vn) thì mới có thể thêm Hộ kinh doanh để đảm bảo đồng bộ hóa đơn.';
+            }
+            goToHkdStep(2);
+            document.getElementById('hkdEinvPass')?.focus();
+            return;
+        }
+
         const bName = document.getElementById('hkdBusinessName')?.value.trim();
         const oName = document.getElementById('hkdOwnerName')?.value.trim();
         const tCode = document.getElementById('hkdTaxCode')?.value.trim();
@@ -1239,15 +1558,14 @@
         const prev = parseVndInput(document.getElementById('hkdPreviousRevenue')?.value || '0');
         const hasOther = document.getElementById('hkdHasOtherTaxes')?.checked || false;
 
-        const einvUser = document.getElementById('hkdEinvUser')?.value.trim();
-        const einvPass = document.getElementById('hkdEinvPass')?.value;
+        const einvUser = document.getElementById('hkdEinvUser')?.value.trim() || tCode;
+        const einvPass = document.getElementById('hkdEinvPass')?.value || '';
 
         const selectedIndCodes = [];
         document.querySelectorAll('#industryChipsContainer input[type="checkbox"]:checked').forEach(c => {
             selectedIndCodes.push(c.value);
         });
 
-        const alertBox = document.getElementById('addCompAlertBox');
         const btnSave = document.getElementById('btnSubmitAddHkd');
         const btnSave3 = document.getElementById('btnSaveHkdStep3');
         const spinner = document.getElementById('addHkdSaveSpinner');
@@ -1314,6 +1632,18 @@
     // 10. Submit Doanh nghiệp truyền thống
     async function submitModalAddCompanyDN(e) {
         e.preventDefault();
+        const alertBox = document.getElementById('addCompAlertBox');
+
+        // BẮT BUỘC: Đã kết nối và đăng nhập thành công Cổng Tổng cục Thuế
+        if (!isEinvVerifiedDN) {
+            if (alertBox) {
+                alertBox.className = 'alert alert-danger py-2 px-3 small mb-3';
+                alertBox.innerHTML = '<i class="bi bi-shield-lock-fill me-1"></i><strong>Yêu cầu bắt buộc:</strong> Bạn phải bấm <strong>"Đăng nhập & Xác thực Cổng Thuế"</strong> và kết nối thành công tài khoản Thuế (hoadondientu.gdt.gov.vn) thì mới có thể thêm công ty để đảm bảo đồng bộ hóa đơn.';
+            }
+            document.getElementById('addCompEinvPass')?.focus();
+            return;
+        }
+
         const taxCode = document.getElementById('addCompTaxCode')?.value.trim() || '';
         let shortName = document.getElementById('addCompShortName')?.value.trim() || '';
         let companyName = document.getElementById('addCompCompanyName')?.value.trim() || '';
@@ -1321,12 +1651,11 @@
         const representative = document.getElementById('addCompRepresentative')?.value.trim() || '';
         const address = document.getElementById('addCompAddress')?.value.trim() || '';
 
-        const einvUser = document.getElementById('addCompEinvUser')?.value.trim() || '';
+        const einvUser = document.getElementById('addCompEinvUser')?.value.trim() || taxCode;
         const einvPass = document.getElementById('addCompEinvPass')?.value || '';
         const etaxUser = document.getElementById('addCompEtaxUser')?.value.trim() || '';
         const etaxPass = document.getElementById('addCompEtaxPass')?.value || '';
 
-        const alertBox = document.getElementById('addCompAlertBox');
         const btnSubmit = document.getElementById('btnSubmitAddCompanyDN');
         const spinner = document.getElementById('addCompSaveSpinnerDN');
 
@@ -1418,6 +1747,8 @@
                 if (data.companyName) document.getElementById('addCompCompanyName').value = data.companyName;
                 if (data.shortName) document.getElementById('addCompShortName').value = data.shortName;
                 if (data.address) document.getElementById('addCompAddress').value = data.address;
+                const einvUser = document.getElementById('addCompEinvUser');
+                if (einvUser) einvUser.value = rawCode;
                 if (alertBox) {
                     alertBox.className = 'alert alert-success py-2 px-3 small mb-3';
                     alertBox.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i>Đã tự động điền thông tin: <strong>' + (data.companyName || rawCode) + '</strong>';
@@ -1429,4 +1760,22 @@
             icon?.classList.remove('d-none');
         }
     }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        document.getElementById('addCompTaxCode')?.addEventListener('input', function() {
+            const val = this.value.trim();
+            const einvUser = document.getElementById('addCompEinvUser');
+            if (einvUser) einvUser.value = val;
+            isEinvVerifiedDN = false;
+            resetVerifyStatus('dn');
+        });
+
+        document.getElementById('hkdTaxCode')?.addEventListener('input', function() {
+            const val = this.value.trim();
+            const einvUser = document.getElementById('hkdEinvUser');
+            if (einvUser) einvUser.value = val;
+            isEinvVerifiedHKD = false;
+            resetVerifyStatus('hkd');
+        });
+    });
 </script>

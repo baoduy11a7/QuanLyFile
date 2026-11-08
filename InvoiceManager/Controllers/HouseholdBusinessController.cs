@@ -668,6 +668,11 @@ namespace InvoiceManager.Controllers
                     return Json(new { success = false, message = "Vui lòng chọn nhóm và phương pháp tính thuế cho hộ kinh doanh." });
                 }
 
+                if (string.IsNullOrWhiteSpace(req.EInvoicePassword))
+                {
+                    return Json(new { success = false, message = "Yêu cầu quan trọng: Vui lòng kết nối và đăng nhập thành công tài khoản Hóa đơn điện tử Cổng Thuế (hoadondientu.gdt.gov.vn) trước khi lưu Hộ kinh doanh để đảm bảo đồng bộ hóa đơn." });
+                }
+
                 string userId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
                 var account = await _householdService.CreateHouseholdBusinessAsync(req, userId);
 

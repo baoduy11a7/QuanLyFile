@@ -210,6 +210,11 @@ namespace InvoiceManager.Controllers
                 model.CompanyName = model.ShortName!.Trim();
             }
 
+            if (string.IsNullOrWhiteSpace(model.EInvoicePassword))
+            {
+                return Json(new { success = false, message = "Yêu cầu quan trọng: Vui lòng kết nối và đăng nhập thành công tài khoản Hóa đơn điện tử Cổng Thuế (hoadondientu.gdt.gov.vn) trước khi lưu công ty để đảm bảo đồng bộ hóa đơn." });
+            }
+
             try
             {
                 var account = await UpsertCompanyAndConnectionsAsync(model);
@@ -560,6 +565,110 @@ namespace InvoiceManager.Controllers
         {
             var result = await _taxCodeLookupService.LookupAsync(taxCode);
             return Json(result);
+        }
+
+        [HttpGet]
+        [AllowAnonymous]
+        public async Task<IActionResult> GetGovCaptcha(string provider = "Gdt")
+        {
+            try
+            {
+                var prov = _providerFactory?.GetProvider(provider);
+                if (prov == null)
+                {
+                    return Json(new { success = false, message = "Không tìm thấy bộ kết nối Cổng Thuế." });
+                }
+
+                var captcha = await prov.GetCaptchaAsync();
+                if (captcha == null)
+                {
+                    return Json(new { success = false, message = "Không thể lấy mã Captcha từ Cổng thuế. Vui lòng thử lại sau." });
+                }
+
+                return Json(new
+                {
+                    success = true,
+                    key = captcha.Key,
+                    imageBase64 = captcha.ImageBase64,
+                    isSvg = captcha.IsSvg,
+                    svgContent = captcha.SvgContent,
+                    autoCode = captcha.AutoSolvedCode
+                });
+            }
+            catch (Exception ex)
+            {
+                return Json(new { success = false, message = $"Lỗi khi tải Captcha: {ex.Message}" });
+            }
+        }
+
+        [HttpPost]
+        [AllowAnonymous]
+        public async Task<IActionResult> VerifyGovLogin([FromBody] VerifyGovLoginRequest req)
+        {
+            if (req == null || string.IsNullOrWhiteSpace(req.TaxCode))
+            {
+                return Json(new { success = false, message = "Vui lòng nhập Mã số thuế trước khi kết nối tài khoản Cổng Thuế." });
+            }
+
+            if (string.IsNullOrWhiteSpace(req.Password))
+            {
+                return Json(new { success = false, message = "Vui lòng nhập Mật khẩu tài khoản Cổng Thuế (hoadondientu.gdt.gov.vn)." });
+            }
+
+            try
+            {
+                var cleanTaxCode = req.TaxCode.Trim();
+                var username = !string.IsNullOrWhiteSpace(req.Username) ? req.Username.Trim() : cleanTaxCode;
+                var providerName = string.IsNullOrWhiteSpace(req.Provider) ? "Gdt" : req.Provider;
+
+                var prov = _providerFactory?.GetProvider(providerName);
+                if (prov == null)
+                {
+                    return Json(new { success = false, message = "Không tìm thấy bộ kết nối Cổng Thuế tương ứng." });
+                }
+
+                var cred = new ProviderCredentials
+                {
+                    TaxCode = cleanTaxCode,
+                    Username = username,
+                    Password = req.Password,
+                    CaptchaCode = req.CaptchaCode?.Trim(),
+                    CaptchaKey = req.CaptchaKey?.Trim()
+                };
+
+                var loginResult = await prov.LoginAsync(cred, HttpContext.RequestAborted);
+
+                if (loginResult.Success && !string.IsNullOrEmpty(loginResult.Token))
+                {
+                    GdtPortalProvider.CacheToken(username, loginResult.Token);
+
+                    return Json(new
+                    {
+                        success = true,
+                        message = "Đăng nhập và kết nối Cổng Tổng cục Thuế thành công!",
+                        token = loginResult.Token,
+                        username = username
+                    });
+                }
+                else
+                {
+                    var errMsg = loginResult.ErrorMessage ?? "Đăng nhập Cổng Thuế thất bại. Vui lòng kiểm tra lại mật khẩu hoặc mã Captcha.";
+                    return Json(new
+                    {
+                        success = false,
+                        message = errMsg,
+                        requireCaptcha = true
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                return Json(new
+                {
+                    success = false,
+                    message = "Lỗi khi kết nối Cổng Thuế: " + ex.Message
+                });
+            }
         }
 
         [HttpGet]

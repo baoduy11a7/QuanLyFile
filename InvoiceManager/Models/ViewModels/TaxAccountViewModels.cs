@@ -24,4 +24,14 @@ namespace InvoiceManager.Models.ViewModels
         public bool HasEInvoiceConnected { get; set; }
         public bool HasETaxConnected { get; set; }
     }
+
+    public class VerifyGovLoginRequest
+    {
+        public string TaxCode { get; set; } = string.Empty;
+        public string? Username { get; set; }
+        public string Password { get; set; } = string.Empty;
+        public string? CaptchaCode { get; set; }
+        public string? CaptchaKey { get; set; }
+        public string Provider { get; set; } = "Gdt";
+    }
 }

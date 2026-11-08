@@ -1,6 +1,7 @@
 using InvoiceManager.Data;
 using InvoiceManager.Models.Entities;
 using InvoiceManager.Models.ViewModels;
+using InvoiceManager.Services.Security;
 using Microsoft.EntityFrameworkCore;
 using System;
 using System.Collections.Generic;
@@ -14,11 +15,16 @@ namespace InvoiceManager.Services.Household
     {
         private readonly ApplicationDbContext _db;
         private readonly IAuditLogService _auditLog;
+        private readonly ICredentialProtector? _credentialProtector;
 
-        public HouseholdBusinessService(ApplicationDbContext db, IAuditLogService auditLog)
+        public HouseholdBusinessService(
+            ApplicationDbContext db, 
+            IAuditLogService auditLog,
+            ICredentialProtector? credentialProtector = null)
         {
             _db = db;
             _auditLog = auditLog;
+            _credentialProtector = credentialProtector;
         }
 
         public async Task<HouseholdConfigCatalogViewModel> GetCatalogAsync()
@@ -364,12 +370,17 @@ namespace InvoiceManager.Services.Household
             if (!string.IsNullOrWhiteSpace(req.EInvoicePassword))
             {
                 string einvUser = !string.IsNullOrWhiteSpace(req.EInvoiceUsername) ? req.EInvoiceUsername.Trim() : cleanTaxCode;
+                var encrypted = _credentialProtector != null
+                    ? _credentialProtector.Protect(req.EInvoicePassword)
+                    : req.EInvoicePassword;
+
                 _db.RemoteConnections.Add(new RemoteConnection
                 {
                     TaxAccountId = account.Id,
                     ProviderName = "Gdt",
                     Username = einvUser,
                     RememberPassword = true,
+                    EncryptedPassword = encrypted,
                     CreatedAt = DateTime.UtcNow,
                     UpdatedAt = DateTime.UtcNow
                 });
