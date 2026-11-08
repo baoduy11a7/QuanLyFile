@@ -243,11 +243,11 @@ namespace InvoiceManager.Controllers
             var ws = workbook.Worksheets.Add($"So_{ledgerCode}_HKD");
             ws.ShowGridLines = true;
 
-            // Thông tin đơn vị
+            // Thông tin đơn vị (Merge ngang nhiều cột để không làm phình cột STT)
             ws.Cell("A1").Value = $"ĐƠN VỊ: {currentAccount.CompanyName.ToUpperInvariant()}";
-            ws.Cell("A1").Style.Font.SetBold(true).Font.SetFontSize(11);
+            ws.Range("A1:G1").Merge().Style.Font.SetBold(true).Font.SetFontSize(11);
             ws.Cell("A2").Value = $"MÃ SỐ THUẾ: {currentAccount.TaxCode} - ĐỊA CHỈ: {currentAccount.Address}";
-            ws.Cell("A2").Style.Font.SetItalic(true).Font.SetFontSize(10);
+            ws.Range("A2:I2").Merge().Style.Font.SetItalic(true).Font.SetFontSize(10);
 
             // Tiêu đề sổ
             ws.Cell("A4").Value = book.LedgerName.ToUpperInvariant();
@@ -320,7 +320,10 @@ namespace InvoiceManager.Controllers
             ws.Cell(sigRow + 1, 7).Value = "CHỦ HỘ KINH DOANH";
             ws.Range(sigRow + 1, 7, sigRow + 1, 9).Merge().Style.Font.SetBold(true).Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center);
 
-            ws.Columns().AdjustToContents();
+            // Tự động căn chỉnh độ rộng các cột nội dung (từ cột 2 đến cột 9)
+            ws.Columns(2, 9).AdjustToContents(startRow, rowIdx);
+            // Cột STT (cột 1) đặt độ rộng nhỏ gọn vừa vặn cho số thứ tự (chuẩn 6 - 7 ký tự)
+            ws.Column(1).Width = 6.5;
 
             using var stream = new MemoryStream();
             workbook.SaveAs(stream);
@@ -386,9 +389,9 @@ namespace InvoiceManager.Controllers
             ws.ShowGridLines = true;
 
             ws.Cell("A1").Value = $"ĐƠN VỊ: {currentAccount.CompanyName.ToUpperInvariant()}";
-            ws.Cell("A1").Style.Font.SetBold(true);
+            ws.Range("A1:F1").Merge().Style.Font.SetBold(true).Font.SetFontSize(11);
             ws.Cell("A2").Value = $"MÃ SỐ THUẾ: {currentAccount.TaxCode} - ĐỊA CHỈ: {currentAccount.Address}";
-            ws.Cell("A2").Style.Font.SetItalic(true);
+            ws.Range("A2:F2").Merge().Style.Font.SetItalic(true).Font.SetFontSize(10);
 
             ws.Cell("A4").Value = "TỜ KHAI THUẾ ĐỐI VỚI HỘ KINH DOANH, CÁ NHÂN KINH DOANH (MẪU 01/CNKD)";
             ws.Range("A4:F4").Merge().Style.Font.SetBold(true).Font.SetFontSize(13).Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center);
@@ -436,7 +439,8 @@ namespace InvoiceManager.Controllers
                 ws.Cell(rIdx, c).Style.Fill.SetBackgroundColor(XLColor.FromHtml("#F8FAFC"));
             }
 
-            ws.Columns().AdjustToContents();
+            ws.Columns(2, 6).AdjustToContents(8, rIdx);
+            ws.Column(1).Width = 6.5;
 
             using var stream = new MemoryStream();
             workbook.SaveAs(stream);
