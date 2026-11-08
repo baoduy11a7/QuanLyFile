@@ -150,6 +150,40 @@
         flex-direction: column;
         gap: 8px;
     }
+    .badge-hkd-tag {
+        background-color: #fef3c7 !important;
+        color: #92400e !important;
+        border: 1px solid #fcd34d !important;
+        font-weight: 700;
+        font-size: 0.75rem;
+        padding: 4px 8px;
+        border-radius: 6px;
+        display: inline-flex;
+        align-items: center;
+    }
+    .badge-status-pending {
+        background-color: #fffbeb !important;
+        color: #b45309 !important;
+        border: 1px solid #fde68a !important;
+        font-weight: 600;
+        padding: 3px 8px;
+        border-radius: 4px;
+        display: inline-flex;
+        align-items: center;
+    }
+    .badge-status-success {
+        background-color: #ecfdf5 !important;
+        color: #047857 !important;
+        border: 1px solid #a7f3d0 !important;
+        font-weight: 600;
+        padding: 3px 8px;
+        border-radius: 4px;
+        display: inline-flex;
+        align-items: center;
+    }
+    .text-warning-custom {
+        color: #b45309 !important;
+    }
 </style>
 
 <!-- Container Toast thông báo in-page (Không bao giờ dùng alert) -->
@@ -161,8 +195,8 @@
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
             <div>
                 <div class="d-flex align-items-center gap-2 mb-1">
-                    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1 fw-bold" style="font-size: 0.75rem;">
-                        <i class="bi bi-shop me-1"></i>HỘ KINH DOANH
+                    <span class="badge-hkd-tag">
+                        <i class="bi bi-shop me-1 text-warning-custom"></i>HỘ KINH DOANH
                     </span>
                     <h5 class="fw-bold text-dark mb-0">@(account?.CompanyName ?? "HỘ KINH DOANH")</h5>
                     <span class="badge bg-light text-secondary border font-monospace">MST: @(account?.TaxCode ?? "---")</span>
@@ -176,7 +210,7 @@
                             @(profile?.SelectedGroup == "Nhom1" ? "Nhóm 1 (Miễn thuế)" : (profile?.SelectedGroup == "Nhom2" ? (profile?.SelectedMethod == "PP2_ChiPhi" ? "Nhóm 2 (Phương pháp 2: Chi phí 15%)" : "Nhóm 2 (Phương pháp 1: % Doanh thu)") : (profile?.SelectedGroup == "Nhom3" ? "Nhóm 3 (Chi phí 17%)" : "Nhóm 4 (Chi phí 20%)")))
                         </strong>
                     </span>
-                    <span class="badge bg-success-subtle text-success border border-success-subtle">
+                    <span class="badge-status-success">
                         <i class="bi bi-shield-check me-1"></i>Thông tư 152/2025/TT-BTC
                     </span>
                 </div>
@@ -295,7 +329,7 @@
         <div class="col-12 col-sm-6 col-xl-3">
             <div class="hkd-kpi-card border-start border-4 border-warning">
                 <div class="hkd-kpi-label">Thuế TNCN dự kiến</div>
-                <div class="hkd-kpi-value text-warning-emphasis">@estimatedPit.ToString("N0") <span class="fs-6 text-muted">đ</span></div>
+                <div class="hkd-kpi-value text-warning-custom">@estimatedPit.ToString("N0") <span class="fs-6 text-muted">đ</span></div>
                 <div class="small text-muted mt-1">@(isNhom1 ? "Miễn nộp (Doanh thu <= 500tr)" : (profile?.SelectedMethod == "PP2_ChiPhi" || isNhom3 ? "Tính trên thu nhập trừ chi phí" : "Tính theo % doanh thu"))</div>
             </div>
         </div>
@@ -408,7 +442,7 @@
                                 <td class="text-end text-muted">@estimatedVatRate%</td>
                                 <td class="text-end text-danger fw-semibold">@vatVal.ToString("N0")</td>
                                 <td class="text-end text-muted">@estimatedPitRate%</td>
-                                <td class="text-end text-warning-emphasis fw-semibold">@pitVal.ToString("N0")</td>
+                                <td class="text-end text-warning-custom fw-semibold">@pitVal.ToString("N0")</td>
                             </tr>
                             idxS2a++;
                         }
@@ -440,7 +474,7 @@
                         <th class="text-end text-success" style="width: 140px;">Tiền mặt Thu (đ)</th>
                         <th class="text-end text-danger" style="width: 140px;">Tiền mặt Chi (đ)</th>
                         <th class="text-end text-primary" style="width: 140px;">Ngân hàng Thu (đ)</th>
-                        <th class="text-end text-warning-emphasis" style="width: 140px;">Ngân hàng Chi (đ)</th>
+                        <th class="text-end text-warning-custom" style="width: 140px;">Ngân hàng Chi (đ)</th>
                         <th class="text-end fw-bold" style="width: 150px;">Số dư tiền (đ)</th>
                     </tr>
                 </thead>
@@ -509,7 +543,7 @@
                                 <td><span class="badge bg-light text-dark border">Nguyên vật liệu</span></td>
                                 <td class="text-end fw-semibold text-danger">@inv.TotalAmount.ToString("N0")</td>
                                 <td class="text-center">
-                                    <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
+                                    <span class="badge-status-success px-2 py-1">
                                         <i class="bi bi-check-circle me-1"></i>Approved (Hợp lệ)
                                     </span>
                                 </td>
@@ -554,7 +588,7 @@
                         <td class="text-end fw-semibold text-danger">@estimatedVat.ToString("N0")</td>
                         <td class="text-end fw-semibold text-success">0</td>
                         <td class="text-end fw-bold text-danger">@estimatedVat.ToString("N0")</td>
-                        <td class="text-center"><span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Chờ nộp</span></td>
+                        <td class="text-center"><span class="badge-status-pending"><i class="bi bi-clock-history me-1"></i>Chờ nộp</span></td>
                     </tr>
                     <tr>
                         <td class="text-center text-muted fw-bold">2</td>
@@ -563,7 +597,7 @@
                         <td class="text-end fw-semibold text-danger">@estimatedPit.ToString("N0")</td>
                         <td class="text-end fw-semibold text-success">0</td>
                         <td class="text-end fw-bold text-danger">@estimatedPit.ToString("N0")</td>
-                        <td class="text-center"><span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Chờ nộp</span></td>
+                        <td class="text-center"><span class="badge-status-pending"><i class="bi bi-clock-history me-1"></i>Chờ nộp</span></td>
                     </tr>
                 </tbody>
             </table>
@@ -669,7 +703,7 @@
                         <td class="text-end text-muted">1.0%</td>
                         <td class="text-end text-danger fw-semibold">@estimatedVat.ToString("N0")</td>
                         <td class="text-end text-muted">0.5%</td>
-                        <td class="text-end text-warning-emphasis fw-semibold">@estimatedPit.ToString("N0")</td>
+                        <td class="text-end text-warning-custom fw-semibold">@estimatedPit.ToString("N0")</td>
                         <td class="text-end fw-bold text-success">@((estimatedVat + estimatedPit).ToString("N0"))</td>
                     </tr>
                     <tr class="table-light fw-bold">
@@ -678,7 +712,7 @@
                         <td class="text-end">---</td>
                         <td class="text-end text-danger">@estimatedVat.ToString("N0")</td>
                         <td class="text-end">---</td>
-                        <td class="text-end text-warning-emphasis">@estimatedPit.ToString("N0")</td>
+                        <td class="text-end text-warning-custom">@estimatedPit.ToString("N0")</td>
                         <td class="text-end text-success">@((estimatedVat + estimatedPit).ToString("N0"))</td>
                     </tr>
                     <tr>
@@ -694,7 +728,7 @@
                         <td colspan="2" class="text-end">---</td>
                         <td class="text-end text-danger">@estimatedVat.ToString("N0")</td>
                         <td class="text-end">---</td>
-                        <td class="text-end text-warning-emphasis">@estimatedPit.ToString("N0")</td>
+                        <td class="text-end text-warning-custom">@estimatedPit.ToString("N0")</td>
                         <td class="text-end text-danger fs-6">@((estimatedVat + estimatedPit).ToString("N0")) đ</td>
                     </tr>
                 </tbody>
