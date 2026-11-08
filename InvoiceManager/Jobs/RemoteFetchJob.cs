@@ -90,9 +90,24 @@ namespace InvoiceManager.Jobs
                 {
                     var errMsg = "Doanh nghiệp chưa có mật khẩu hoặc phiên kết nối Cổng Thuế. Vui lòng thiết lập kết nối để tiếp tục.";
                     _jobTracker.FailJob(jobId, errMsg);
-                    _jobTracker.UpdateProgress(jobId, 100, errMsg);
                     await RecordConnectionStatusAsync(taxAccountId, providerName, cred.Username, false, errMsg, rememberPassword ? cred.Password : null, rememberPassword);
                     await _auditLogService.LogActionAsync("RemoteSync_LoginFailed", providerName, errMsg, taxAccountId);
+
+                    try
+                    {
+                        _db.SyncLogs.Add(new InvoiceManager.Models.Entities.SyncLog
+                        {
+                            TaxAccountId = taxAccountId,
+                            SyncedAt = DateTime.Now,
+                            NewInvoiceCount = 0,
+                            Status = "Thất bại",
+                            ErrorMessage = errMsg,
+                            SyncType = $"{req.FromDate:dd/MM/yyyy} - {req.ToDate:dd/MM/yyyy}"
+                        });
+                        await _db.SaveChangesAsync(CancellationToken.None);
+                    }
+                    catch { }
+
                     return;
                 }
 
@@ -101,10 +116,25 @@ namespace InvoiceManager.Jobs
                 if (!loginResult.Success || string.IsNullOrEmpty(loginResult.Token))
                 {
                     var errMsg = loginResult.ErrorMessage ?? "Đăng nhập Cổng thuế thất bại không rõ nguyên nhân.";
-                    _jobTracker.FailJob(jobId, errMsg);
-                    _jobTracker.UpdateProgress(jobId, 100, $"Đăng nhập thất bại: {errMsg}");
+                    _jobTracker.FailJob(jobId, $"Đăng nhập thất bại: {errMsg}");
                     await RecordConnectionStatusAsync(taxAccountId, providerName, cred.Username, false, errMsg, rememberPassword ? cred.Password : null, rememberPassword);
                     await _auditLogService.LogActionAsync("RemoteSync_LoginFailed", providerName, $"Đăng nhập thất bại: {errMsg}", taxAccountId);
+
+                    try
+                    {
+                        _db.SyncLogs.Add(new InvoiceManager.Models.Entities.SyncLog
+                        {
+                            TaxAccountId = taxAccountId,
+                            SyncedAt = DateTime.Now,
+                            NewInvoiceCount = 0,
+                            Status = "Thất bại",
+                            ErrorMessage = $"Đăng nhập thất bại: {errMsg}",
+                            SyncType = $"{req.FromDate:dd/MM/yyyy} - {req.ToDate:dd/MM/yyyy}"
+                        });
+                        await _db.SaveChangesAsync(CancellationToken.None);
+                    }
+                    catch { }
+
                     return;
                 }
 

@@ -16,3 +16,4 @@ namespace InvoiceManager.Services.Household
         Task<IReadOnlyList<LedgerAssignmentConfig>> GetLedgersForGroupAndMethodAsync(string groupCode, string methodCode, bool hasOtherTaxes);
     }
 }
+

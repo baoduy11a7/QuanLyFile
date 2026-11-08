@@ -633,6 +633,13 @@
                 }
             } else if (info.status === 'Failed' || info.status === 'Cancelled') {
                 bar.className = 'progress-bar bg-danger fw-bold';
+                const resAlert = document.getElementById('syncResultAlert');
+                if (resAlert) {
+                    resAlert.className = 'alert alert-danger py-2 small';
+                    const err = info.errorMessage || info.stage || 'Đã dừng do xảy ra lỗi khi đồng bộ Cổng Thuế.';
+                    resAlert.innerHTML = `<i class="bi bi-x-circle-fill text-danger me-2"></i><strong>Lỗi đồng bộ:</strong> ${err}`;
+                    resAlert.classList.remove('d-none');
+                }
             }
 
             // Logs

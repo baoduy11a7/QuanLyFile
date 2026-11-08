@@ -2893,44 +2893,29 @@
 
 
 
-                        if (res.isFinished) {
+                        var isFailedState = res.status === 'Failed'
+                            || (res.stage && (res.stage.toLowerCase().indexOf('thất bại') >= 0 || res.stage.toLowerCase().indexOf('không đúng') >= 0))
+                            || (res.errorMessage && res.errorMessage.length > 0 && res.status !== 'Completed');
 
+                        if (res.isFinished || isFailedState) {
                             clearInterval(autoSyncTimer);
-
                             autoSyncTimer = null;
 
-                            if (res.status === 'Completed') {
-
+                            if (res.status === 'Completed' && !isFailedState) {
                                 $('#autoSyncStatusTitle').text('Đồng bộ hoàn tất thành công!');
-
                                 $('#autoSyncPercent').text('100%');
-
-                                $('#autoSyncProgressBar').css('width', '100%').removeClass('bg-primary').addClass('bg-success');
-
+                                $('#autoSyncProgressBar').css('width', '100%').removeClass('bg-primary bg-danger').addClass('bg-success');
                                 $('#autoSyncStageDetail').text('Hoàn thành: ' + summary + '. Đang tải lại dữ liệu...');
-
                                 setTimeout(function() { location.reload(); }, 1200);
-
-                            } else if (res.status === 'Failed') {
-
-                                hideAutoSyncProgress();
-
-                                if (res.errorMessage && (res.errorMessage.indexOf('Captcha') >= 0 || res.errorMessage.indexOf('hết hạn') >= 0 || res.errorMessage.indexOf('Tham số không') >= 0)) {
-
-                                    openImportModalForCaptcha(res.errorMessage);
-
-                                } else {
-
-                                    alert('Lỗi đồng bộ: ' + (res.errorMessage || 'Không thể hoàn thành lấy dữ liệu từ Cổng thuế.'));
-
-                                }
-
                             } else {
-
                                 hideAutoSyncProgress();
-
+                                var errMsg = res.errorMessage || res.stage || 'Không thể hoàn thành lấy dữ liệu từ Cổng thuế.';
+                                if (errMsg.indexOf('Captcha') >= 0 || errMsg.indexOf('hết hạn') >= 0 || errMsg.indexOf('Tham số không') >= 0) {
+                                    openImportModalForCaptcha(errMsg);
+                                } else {
+                                    alert('⚠️ LỖI ĐỒNG BỘ:\n\n' + errMsg);
+                                }
                             }
-
                         }
 
                     },

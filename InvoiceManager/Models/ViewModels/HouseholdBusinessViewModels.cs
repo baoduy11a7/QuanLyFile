@@ -127,3 +127,4 @@ namespace InvoiceManager.Models.ViewModels
         public DateTime EffectiveDate { get; set; } = DateTime.Today;
     }
 }
+

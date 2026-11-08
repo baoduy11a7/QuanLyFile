@@ -495,6 +495,13 @@
                             var stage = jobProgress.stage || 'Đang xử lý...';
                             var isFinished = jobProgress.isFinished;
                             var status = jobProgress.status;
+                            var isFailed = status === 'Failed' || status === 'Cancelled'
+                                || (stage && (stage.toLowerCase().indexOf('thất bại') >= 0 || stage.toLowerCase().indexOf('không đúng') >= 0));
+
+                            if (isFailed) {
+                                status = 'Failed';
+                                isFinished = true;
+                            }
 
                             if (!isFinished) allFinished = false;
 

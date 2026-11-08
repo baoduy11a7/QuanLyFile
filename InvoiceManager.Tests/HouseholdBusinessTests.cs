@@ -334,3 +334,4 @@ namespace InvoiceManager.Tests
         }
     }
 }
+

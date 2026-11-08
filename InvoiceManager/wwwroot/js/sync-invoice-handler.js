@@ -305,9 +305,51 @@
         }
     };
 
+    // Xử lý khi đồng bộ thất bại: Hiển thị thông báo lỗi rõ ràng và KẾT THÚC ĐỒNG BỘ ngay lập tức
+    function handleSyncFailure(errMsg, stageText) {
+        if (syncPollingTimer) {
+            clearInterval(syncPollingTimer);
+            syncPollingTimer = null;
+        }
+        activeSyncJobId = null;
+
+        // 1. Tắt hoàn toàn spinner và thay bằng dấu X đỏ
+        $('#syncLiveSpinner').addClass('d-none');
+        $('#syncLiveSuccessIcon').addClass('d-none');
+        $('#syncLiveErrorIcon').removeClass('d-none');
+
+        // 2. Thanh tiến trình chuyển sang màu đỏ và dừng animation
+        $('#syncLiveProgressBar').removeClass('progress-bar-animated progress-bar-striped bg-teal bg-success')
+            .addClass('bg-danger')
+            .css({ 'width': '100%', 'background-color': '#dc3545' });
+        $('#syncLivePercentBadge').removeClass('bg-teal bg-success').addClass('bg-danger').text('Lỗi');
+        $('#syncLiveStageText').text(stageText || errMsg || 'Tiến trình đồng bộ thất bại');
+        $('#syncLiveStatsText').text('Đã dừng tiến trình đồng bộ do xảy ra lỗi.');
+
+        // 3. KẾT THÚC ĐỒNG BỘ: Reset lại trạng thái các nút để người dùng có thể thử lại
+        resetSyncButtons();
+        loadSyncHistory(true);
+
+        // 4. Hiển thị thông báo lỗi màu đỏ nổi bật trong Modal
+        var finalErr = errMsg || 'Lỗi khi đồng bộ hóa đơn từ Cổng Thuế.';
+        $('#syncModalAlert').removeClass('d-none alert-success alert-info')
+            .addClass('alert-danger')
+            .html('<div class="d-flex align-items-center gap-2"><i class="bi bi-x-circle-fill fs-5 text-danger"></i><div><strong>Đồng bộ thất bại:</strong> ' + finalErr + '</div></div>');
+
+        // Cuộn lên đầu modal để người dùng nhìn thấy thông báo ngay
+        $('#modalSyncInvoices .modal-body').animate({ scrollTop: 0 }, 200);
+
+        // 5. Bật popup thông báo rõ ràng cho người dùng
+        setTimeout(function () {
+            alert('⚠️ ĐỒNG BỘ THẤT BẠI:\n\n' + finalErr + '\n\nVui lòng kiểm tra lại tài khoản, mật khẩu hoặc kết nối mạng rồi thử lại.');
+        }, 150);
+    }
+
     // Theo dõi tiến trình đồng bộ ngầm
     function startSyncPolling(jobId) {
         if (syncPollingTimer) clearInterval(syncPollingTimer);
+
+        var failPollCount = 0;
 
         syncPollingTimer = setInterval(function () {
             $.ajax({
@@ -315,7 +357,37 @@
                 type: 'GET',
                 cache: false,
                 success: function (res) {
-                    if (!res.success) return;
+                    if (!res) return;
+
+                    // Nếu backend báo success: false (tiến trình đã bị xóa, quá hạn hoặc không tồn tại)
+                    if (!res.success) {
+                        failPollCount++;
+                        if (failPollCount >= 3) {
+                            handleSyncFailure(res.message || 'Không tìm thấy thông tin tiến trình hoặc tiến trình đã quá hạn.');
+                        }
+                        return;
+                    }
+
+                    failPollCount = 0;
+
+                    // Kiểm tra điều kiện LỖI để kết thúc đồng bộ ngay
+                    var isFailed = res.status === 'Failed'
+                        || res.status === 'Cancelled'
+                        || (res.isFinished && res.status !== 'Completed')
+                        || (res.stage && (
+                            res.stage.toLowerCase().indexOf('thất bại') >= 0 ||
+                            res.stage.toLowerCase().indexOf('không đúng') >= 0 ||
+                            res.stage.toLowerCase().indexOf('hết hạn') >= 0 ||
+                            res.stage.toLowerCase().indexOf('sai mật khẩu') >= 0 ||
+                            (res.stage.toLowerCase().indexOf('lỗi') >= 0 && (res.percent === 100 || res.percent <= 10))
+                        ))
+                        || (res.errorMessage && res.errorMessage.length > 0 && res.status !== 'Completed');
+
+                    if (isFailed) {
+                        var errText = res.errorMessage || res.stage || 'Lỗi khi đồng bộ hóa đơn từ Cổng Thuế.';
+                        handleSyncFailure(errText, res.stage);
+                        return;
+                    }
 
                     var percent = Math.max(10, Math.min(100, res.percent || 10));
                     $('#syncLiveProgressBar').css('width', percent + '%');
@@ -335,7 +407,8 @@
                         $('#syncLiveStatsText').text(stats.join(' • '));
                     }
 
-                    if (res.status === 'Completed') {
+                    // Nếu hoàn thành thành công
+                    if (res.status === 'Completed' || (res.isFinished && res.status === 'Completed')) {
                         clearInterval(syncPollingTimer);
                         syncPollingTimer = null;
                         activeSyncJobId = null;
@@ -347,9 +420,9 @@
 
                         // 2. Tắt animation chuyển động của thanh progress bar
                         $('#syncLiveProgressBar').css('width', '100%')
-                            .removeClass('progress-bar-animated progress-bar-striped bg-teal')
+                            .removeClass('progress-bar-animated progress-bar-striped bg-teal bg-danger')
                             .addClass('bg-success');
-                        $('#syncLivePercentBadge').text('100%').removeClass('bg-teal').addClass('bg-success');
+                        $('#syncLivePercentBadge').text('100%').removeClass('bg-teal bg-danger').addClass('bg-success');
                         $('#syncLiveStageText').text('Đồng bộ hoàn tất thành công!');
 
                         resetSyncButtons();
@@ -373,36 +446,13 @@
                         } else if (typeof window.reloadInvoicesTable === 'function') {
                             window.reloadInvoicesTable();
                         }
-                    } else if (res.status === 'Failed') {
-                        clearInterval(syncPollingTimer);
-                        syncPollingTimer = null;
-                        activeSyncJobId = null;
-
-                        // Tắt hoàn toàn spinner và thay bằng dấu X đỏ
-                        $('#syncLiveSpinner').addClass('d-none');
-                        $('#syncLiveSuccessIcon').addClass('d-none');
-                        $('#syncLiveErrorIcon').removeClass('d-none');
-
-                        $('#syncLiveProgressBar').removeClass('progress-bar-animated progress-bar-striped bg-teal').addClass('bg-danger');
-                        $('#syncLivePercentBadge').removeClass('bg-teal').addClass('bg-danger');
-                        $('#syncLiveStageText').text('Tiến trình đồng bộ thất bại');
-
-                        resetSyncButtons();
-                        loadSyncHistory(true);
-
-                        var errMsg = res.stage || 'Lỗi khi đồng bộ hóa đơn từ Cổng Thuế.';
-                        $('#syncModalAlert').removeClass('d-none alert-success').addClass('alert-danger')
-                            .html('<i class="bi bi-exclamation-triangle-fill me-1"></i> ' + errMsg);
-
-                        $('#modalSyncInvoices .modal-body').animate({ scrollTop: 0 }, 200);
-
-                        setTimeout(function () {
-                            alert('⚠️ ĐỒNG BỘ THẤT BẠI: ' + errMsg);
-                        }, 200);
                     }
                 },
                 error: function () {
-                    // Tiếp tục đợi
+                    failPollCount++;
+                    if (failPollCount >= 5) {
+                        handleSyncFailure('Mất kết nối máy chủ khi kiểm tra tiến trình đồng bộ.');
+                    }
                 }
             });
         }, 800);

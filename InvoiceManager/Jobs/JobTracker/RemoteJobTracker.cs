@@ -70,6 +70,7 @@ namespace InvoiceManager.Jobs.JobTracker
             {
                 lock (info)
                 {
+                    if (info.IsFinished) return; // Không bao giờ cho phép ghi đè ngược về Running nếu đã hoàn thành hoặc thất bại
                     info.Status = "Running";
                     info.Percent = Math.Clamp(percent, 0, 100);
                     info.CurrentStage = stage;
@@ -143,7 +144,7 @@ namespace InvoiceManager.Jobs.JobTracker
                 lock (info)
                 {
                     info.Status = "Failed";
-                    info.CurrentStage = "Đã dừng do xảy ra lỗi.";
+                    info.CurrentStage = !string.IsNullOrWhiteSpace(error) ? error : "Đã dừng do xảy ra lỗi.";
                     info.ErrorMessage = error;
                     info.FinishedAt = DateTime.UtcNow;
                 }
