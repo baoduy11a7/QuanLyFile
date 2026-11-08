@@ -567,7 +567,7 @@
 
 <!-- Modal Xem Thể Hiện Hóa Đơn Tích Hợp Trên Dashboard -->
 <div class="modal fade overflow-hidden" id="invoiceModal" tabindex="-1" aria-labelledby="invoiceModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-xl modal-dialog-centered my-0" style="height: 95vh; max-height: 95vh; padding: 10px; max-width: 1250px;">
+    <div class="modal-dialog modal-dialog-centered my-0" style="height: 92vh; max-height: 92vh; padding: 6px; max-width: 960px; width: 92%;">
         <div class="modal-content h-100 overflow-hidden d-flex flex-column shadow-lg border-0 rounded-4">
             <div class="modal-header bg-light d-flex justify-content-between align-items-center py-2 px-3 flex-shrink-0 border-bottom">
                 <div class="d-flex align-items-center gap-2">
@@ -580,7 +580,7 @@
                 </div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            <div class="modal-body p-0 flex-grow-1 d-flex flex-column" id="invoiceModalBody" style="height: calc(95vh - 115px); min-height: 650px; background: #525659;">
+            <div class="modal-body p-0 flex-grow-1 d-flex flex-column" id="invoiceModalBody" style="height: calc(92vh - 105px); min-height: 580px; background: #525659;">
                 <div class="d-flex justify-content-center align-items-center h-100 py-5">
                     <div class="spinner-border text-primary" role="status"></div>
                 </div>
@@ -734,11 +734,11 @@
             var dialog = $('#invoiceModal .modal-dialog');
             var icon = $('#btnToggleDashboardModalFullscreen i');
             if (dialog.hasClass('modal-fullscreen')) {
-                dialog.removeClass('modal-fullscreen').addClass('modal-xl');
+                dialog.removeClass('modal-fullscreen');
                 icon.removeClass('bi-fullscreen-exit').addClass('bi-arrows-fullscreen');
                 $('#btnToggleDashboardModalFullscreen').attr('title', 'Phóng to toàn màn hình');
             } else {
-                dialog.removeClass('modal-xl').addClass('modal-fullscreen');
+                dialog.addClass('modal-fullscreen');
                 icon.removeClass('bi-arrows-fullscreen').addClass('bi-fullscreen-exit');
                 $('#btnToggleDashboardModalFullscreen').attr('title', 'Thu nhỏ cửa sổ');
             }

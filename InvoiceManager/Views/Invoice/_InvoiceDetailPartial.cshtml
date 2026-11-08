@@ -25,52 +25,63 @@
     var initialTab = hasOriginalPdf ? "pdf" : "html";
 }
 
-<div class="d-flex flex-column h-100 w-100" style="min-height: 650px; background: #525659;">
-    <!-- Thanh Toolbar điều khiển chế độ xem -->
-    <div class="bg-white border-bottom px-3 py-2 d-flex flex-wrap justify-content-between align-items-center gap-2 flex-shrink-0 shadow-sm">
+<div class="d-flex flex-column h-100 w-100" style="min-height: 620px; background: #525659;">
+    <!-- Thanh Toolbar điều khiển chế độ xem & Thu phóng -->
+    <div class="bg-white border-bottom px-3 py-1.5 d-flex flex-wrap justify-content-between align-items-center gap-2 flex-shrink-0 shadow-sm">
         <div class="d-flex align-items-center gap-2 flex-wrap">
-            <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1.5 fw-semibold" style="font-size: 0.85rem;">
+            <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1 fw-semibold" style="font-size: 0.83rem;">
                 <i class="bi bi-receipt-cutoff me-1"></i> @Model.InvoiceSymbol - @Model.InvoiceNumber
             </span>
-            <span class="badge bg-light text-secondary border px-2 py-1.5" style="font-size: 0.82rem;">
-                <i class="bi bi-calendar3 me-1"></i> @Model.IssueDate.ToString("dd/MM/yyyy")
-            </span>
-            <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1.5 fw-bold" style="font-size: 0.85rem;">
+            <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1 fw-bold" style="font-size: 0.83rem;">
                 @Model.TotalAmount.ToString("N0") đ
             </span>
 
-            <div class="btn-group btn-group-sm ms-2" role="group" aria-label="Chế độ xem">
-                <button type="button" class="btn @(hasOriginalPdf ? "btn-primary" : "btn-outline-secondary") fw-semibold px-2.5" id="btnTabPdf" onclick="switchViewerTab('pdf')">
-                    <i class="bi bi-file-earmark-pdf-fill me-1 text-danger"></i> PDF Gốc Cổng Thuế
+            <!-- Chọn Tab nội dung -->
+            <div class="btn-group btn-group-sm ms-1" role="group" aria-label="Chế độ xem">
+                <button type="button" class="btn @(hasOriginalPdf ? "btn-primary" : "btn-outline-secondary") fw-semibold px-2 py-1" id="btnTabPdf" onclick="switchViewerTab('pdf')">
+                    <i class="bi bi-file-earmark-pdf-fill me-1 text-danger"></i> PDF Gốc
                 </button>
-                <button type="button" class="btn @(!hasOriginalPdf ? "btn-primary" : "btn-outline-secondary") fw-semibold px-2.5" id="btnTabHtml" onclick="switchViewerTab('html')">
-                    <i class="bi bi-filetype-html me-1 text-primary"></i> Bản thể hiện HTML
+                <button type="button" class="btn @(!hasOriginalPdf ? "btn-primary" : "btn-outline-secondary") fw-semibold px-2 py-1" id="btnTabHtml" onclick="switchViewerTab('html')">
+                    <i class="bi bi-filetype-html me-1 text-primary"></i> Bản HTML
                 </button>
-                <button type="button" class="btn btn-outline-secondary fw-semibold px-2.5" id="btnTabXml" onclick="switchViewerTab('xml')">
-                    <i class="bi bi-filetype-xml me-1 text-success"></i> Dữ liệu XML
+                <button type="button" class="btn btn-outline-secondary fw-semibold px-2 py-1" id="btnTabXml" onclick="switchViewerTab('xml')">
+                    <i class="bi bi-filetype-xml me-1 text-success"></i> XML
+                </button>
+            </div>
+
+            <!-- Điều chỉnh Thu phóng vừa màn hình (Zoom) -->
+            <div class="btn-group btn-group-sm ms-2" role="group" aria-label="Thu phóng vừa màn hình">
+                <button type="button" class="btn btn-secondary active fw-semibold px-2 py-1 btn-zoom-opt" id="btnZoomFit" onclick="changeViewerZoom('fit')" title="Vừa toàn bộ trang vào màn hình (Xem trọn vẹn hóa đơn từ đầu đến chân)">
+                    <i class="bi bi-arrows-angle-contract me-1"></i> Vừa toàn trang
+                </button>
+                <button type="button" class="btn btn-outline-secondary fw-semibold px-2 py-1 btn-zoom-opt" id="btnZoom80" onclick="changeViewerZoom('80')" title="Thu nhỏ 80% vừa khít màn hình">
+                    80%
+                </button>
+                <button type="button" class="btn btn-outline-secondary fw-semibold px-2 py-1 btn-zoom-opt" id="btnZoomWidth" onclick="changeViewerZoom('width')" title="Phóng to theo chiều rộng">
+                    <i class="bi bi-arrows-expand me-1"></i> Vừa chiều rộng
                 </button>
             </div>
         </div>
 
-        <div class="d-flex align-items-center gap-2 flex-wrap">
-            <a href="/Invoice/ViewHtml/@Model.Id" target="_blank" id="btnViewerOpenTab" class="btn btn-outline-dark btn-sm fw-semibold" title="Mở trang xem riêng toàn màn hình trên tab mới">
-                <i class="bi bi-box-arrow-up-right me-1"></i> Mở tab riêng
+        <div class="d-flex align-items-center gap-1.5 flex-wrap">
+            <a href="/Invoice/ViewHtml/@Model.Id" target="_blank" id="btnViewerOpenTab" class="btn btn-outline-dark btn-sm fw-semibold py-1 px-2" style="font-size: 0.8rem;" title="Mở trang xem riêng toàn màn hình trên tab mới">
+                <i class="bi bi-box-arrow-up-right me-1"></i> Tab riêng
             </a>
-            <button type="button" class="btn btn-outline-primary btn-sm fw-semibold" onclick="printCurrentInvoice()" title="In hóa đơn">
-                <i class="bi bi-printer me-1"></i> In hóa đơn
+            <button type="button" class="btn btn-outline-primary btn-sm fw-semibold py-1 px-2" style="font-size: 0.8rem;" onclick="printCurrentInvoice()" title="In hóa đơn">
+                <i class="bi bi-printer me-1"></i> In
             </button>
-            <button type="button" class="btn btn-danger btn-sm fw-semibold" onclick="downloadOriginalPdf(@Model.Id, '@Model.InvoiceSymbol', '@Model.InvoiceNumber')" title="Tải PDF gốc">
-                <i class="bi bi-download me-1"></i> Tải PDF gốc
+            <button type="button" class="btn btn-danger btn-sm fw-semibold py-1 px-2" style="font-size: 0.8rem;" onclick="downloadOriginalPdf(@Model.Id, '@Model.InvoiceSymbol', '@Model.InvoiceNumber')" title="Tải PDF gốc">
+                <i class="bi bi-download me-1"></i> Tải PDF
             </button>
         </div>
     </div>
 
     <!-- Khung hiển thị nội dung hóa đơn -->
-    <div id="invoiceViewerContainer" class="flex-grow-1 w-100 position-relative" style="height: calc(100% - 48px); min-height: 650px; background: #525659;">
+    <div id="invoiceViewerContainer" class="flex-grow-1 w-100 position-relative" style="height: calc(100% - 44px); min-height: 600px; background: #525659;">
         <iframe id="invoiceViewerFrame"
-                src="@(hasOriginalPdf ? $"/api/invoices/{Model.Id}/original-pdf#view=FitH&toolbar=1" : $"/Invoice/ViewHtml/{Model.Id}")"
+                src="@(hasOriginalPdf ? $"/api/invoices/{Model.Id}/original-pdf#page=1&view=Fit&toolbar=1" : $"/Invoice/ViewHtml/{Model.Id}")"
                 class="w-100 h-100 border-0 d-block position-absolute top-0 start-0"
-                style="background: @(hasOriginalPdf ? "#525659" : "#ffffff"); min-height: 650px;"
+                style="background: @(hasOriginalPdf ? "#525659" : "#ffffff"); min-height: 600px;"
                 title="Chi tiết hóa đơn @Model.InvoiceSymbol - @Model.InvoiceNumber">
         </iframe>
     </div>
@@ -79,24 +90,73 @@
 <script>
     var currentInvoiceId = @Model.Id;
     var currentTab = '@initialTab';
-    var hasPdf = @(hasOriginalPdf ? "true" : "false");
+    var currentZoom = 'fit';
+
+    function getPdfUrl(zoomMode) {
+        var baseUrl = '/api/invoices/' + currentInvoiceId + '/original-pdf';
+        if (zoomMode === 'width') {
+            return baseUrl + '#view=FitH&toolbar=1';
+        } else if (zoomMode === '80') {
+            return baseUrl + '#zoom=80&toolbar=1';
+        } else {
+            // Mặc định: view=Fit (Fit toàn bộ trang vào màn hình)
+            return baseUrl + '#page=1&view=Fit&toolbar=1';
+        }
+    }
+
+    function changeViewerZoom(zoomMode) {
+        currentZoom = zoomMode;
+        var frame = document.getElementById('invoiceViewerFrame');
+
+        // Cập nhật giao diện nút zoom
+        document.querySelectorAll('.btn-zoom-opt').forEach(function(btn) {
+            btn.classList.remove('btn-secondary', 'active');
+            btn.classList.add('btn-outline-secondary');
+        });
+        var activeBtn = document.getElementById(zoomMode === 'width' ? 'btnZoomWidth' : (zoomMode === '80' ? 'btnZoom80' : 'btnZoomFit'));
+        if (activeBtn) {
+            activeBtn.classList.remove('btn-outline-secondary');
+            activeBtn.classList.add('btn-secondary', 'active');
+        }
+
+        if (currentTab === 'pdf') {
+            if (frame) {
+                frame.src = getPdfUrl(zoomMode);
+            }
+        } else if (currentTab === 'html') {
+            try {
+                var innerDoc = frame.contentDocument || frame.contentWindow.document;
+                if (innerDoc && innerDoc.body) {
+                    if (zoomMode === 'fit') {
+                        innerDoc.body.style.transform = 'scale(0.85)';
+                        innerDoc.body.style.transformOrigin = 'top center';
+                    } else if (zoomMode === '80') {
+                        innerDoc.body.style.transform = 'scale(0.78)';
+                        innerDoc.body.style.transformOrigin = 'top center';
+                    } else {
+                        innerDoc.body.style.transform = 'scale(1)';
+                        innerDoc.body.style.transformOrigin = 'top center';
+                    }
+                }
+            } catch(e) {}
+        }
+    }
 
     function switchViewerTab(tab) {
         currentTab = tab;
         var frame = document.getElementById('invoiceViewerFrame');
         var openTabBtn = document.getElementById('btnViewerOpenTab');
-        var container = document.getElementById('invoiceViewerContainer');
 
         var btnPdf = document.getElementById('btnTabPdf');
         var btnHtml = document.getElementById('btnTabHtml');
         var btnXml = document.getElementById('btnTabXml');
 
-        if (btnPdf) btnPdf.className = 'btn ' + (tab === 'pdf' ? 'btn-primary' : 'btn-outline-secondary') + ' fw-semibold px-2.5';
-        if (btnHtml) btnHtml.className = 'btn ' + (tab === 'html' ? 'btn-primary' : 'btn-outline-secondary') + ' fw-semibold px-2.5';
-        if (btnXml) btnXml.className = 'btn ' + (tab === 'xml' ? 'btn-primary' : 'btn-outline-secondary') + ' fw-semibold px-2.5';
+        if (btnPdf) btnPdf.className = 'btn ' + (tab === 'pdf' ? 'btn-primary' : 'btn-outline-secondary') + ' fw-semibold px-2 py-1';
+        if (btnHtml) btnHtml.className = 'btn ' + (tab === 'html' ? 'btn-primary' : 'btn-outline-secondary') + ' fw-semibold px-2 py-1';
+        if (btnXml) btnXml.className = 'btn ' + (tab === 'xml' ? 'btn-primary' : 'btn-outline-secondary') + ' fw-semibold px-2 py-1';
 
         if (tab === 'pdf') {
-            var pdfUrl = '/api/invoices/' + currentInvoiceId + '/original-pdf#view=FitH&toolbar=1';
+            var pdfUrl = getPdfUrl(currentZoom);
             if (frame) {
                 frame.style.background = '#525659';
                 frame.src = pdfUrl;
@@ -109,6 +169,9 @@
             if (frame) {
                 frame.style.background = '#ffffff';
                 frame.src = htmlUrl;
+                frame.onload = function() {
+                    changeViewerZoom(currentZoom);
+                };
             }
             if (openTabBtn) {
                 openTabBtn.href = htmlUrl;
