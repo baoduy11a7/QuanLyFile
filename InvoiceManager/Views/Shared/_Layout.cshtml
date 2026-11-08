@@ -1062,7 +1062,7 @@
     <partial name="_OriginalInvoiceModalsPartial" />
     <partial name="_SyncInvoiceModalPartial" />
 
-    @if (User.IsInRole("Accountant"))
+    @if (User.Identity?.IsAuthenticated == true)
     {
         <partial name="_AddCompanyModalPartial" />
     }
