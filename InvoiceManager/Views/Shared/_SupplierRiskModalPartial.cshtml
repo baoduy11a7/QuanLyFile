@@ -1,4 +1,15 @@
 @* Modal Kiểm tra trạng thái hoạt động của nhà cung cấp *@
+<style>
+    .flatpickr-calendar {
+        z-index: 99999 !important;
+    }
+    .risk-date-btn:hover {
+        background-color: #f1f5f9 !important;
+    }
+    .risk-date-btn:hover i {
+        color: #0d6efd !important;
+    }
+</style>
 <div class="modal fade" id="modalSupplierRisk" tabindex="-1" aria-labelledby="modalSupplierRiskLabel" aria-hidden="true" data-bs-backdrop="static">
     <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
         <div class="modal-content shadow-lg border-0 rounded-4">
@@ -22,8 +33,10 @@
                         <div class="position-relative">
                             <label class="form-label text-muted small position-absolute px-1 bg-white ms-2" style="top: -9px; z-index: 2; font-size: 0.78rem;">Từ ngày</label>
                             <div class="input-group">
-                                <input type="text" id="riskFromDate" class="form-control rounded-3" placeholder="dd/MM/yyyy" style="padding-top: 0.65rem; padding-bottom: 0.65rem;" />
-                                <span class="input-group-text bg-white border-start-0 rounded-end-3 text-muted"><i class="bi bi-calendar3"></i></span>
+                                <input type="text" id="riskFromDate" class="form-control rounded-start-3 bg-white" placeholder="dd/MM/yyyy" style="padding-top: 0.65rem; padding-bottom: 0.65rem;" autocomplete="off" />
+                                <button type="button" class="btn btn-outline-secondary bg-white border-start-0 rounded-end-3 text-muted px-3 risk-date-btn" style="border-color: #dee2e6;" onclick="openRiskDatePicker('riskFromDate')" title="Bấm để chọn ngày từ lịch">
+                                    <i class="bi bi-calendar3 fs-6"></i>
+                                </button>
                             </div>
                         </div>
                     </div>
@@ -31,8 +44,10 @@
                         <div class="position-relative">
                             <label class="form-label text-muted small position-absolute px-1 bg-white ms-2" style="top: -9px; z-index: 2; font-size: 0.78rem;">Đến ngày</label>
                             <div class="input-group">
-                                <input type="text" id="riskToDate" class="form-control rounded-3" placeholder="dd/MM/yyyy" style="padding-top: 0.65rem; padding-bottom: 0.65rem;" />
-                                <span class="input-group-text bg-white border-start-0 rounded-end-3 text-muted"><i class="bi bi-calendar3"></i></span>
+                                <input type="text" id="riskToDate" class="form-control rounded-start-3 bg-white" placeholder="dd/MM/yyyy" style="padding-top: 0.65rem; padding-bottom: 0.65rem;" autocomplete="off" />
+                                <button type="button" class="btn btn-outline-secondary bg-white border-start-0 rounded-end-3 text-muted px-3 risk-date-btn" style="border-color: #dee2e6;" onclick="openRiskDatePicker('riskToDate')" title="Bấm để chọn ngày từ lịch">
+                                    <i class="bi bi-calendar3 fs-6"></i>
+                                </button>
                             </div>
                         </div>
                     </div>
@@ -154,7 +169,72 @@
     var riskCheckIntervalId = null;
     var riskCurrentIndex = 0;
 
+    // Khởi tạo bộ chọn ngày Flatpickr cho modal kiểm tra nhà cung cấp
+    function initRiskDatePickers() {
+        if (typeof flatpickr !== 'undefined') {
+            var vnLocale = (typeof flatpickr.l10ns !== 'undefined' && flatpickr.l10ns.vn) ? flatpickr.l10ns.vn : {
+                weekdays: {
+                    shorthand: ["CN", "T2", "T3", "T4", "T5", "T6", "T7"],
+                    longhand: ["Chủ Nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"]
+                },
+                months: {
+                    shorthand: ["Th1", "Th2", "Th3", "Th4", "Th5", "Th6", "Th7", "Th8", "Th9", "Th10", "Th11", "Th12"],
+                    longhand: ["Tháng 1", "Tháng 2", "Tháng 3", "Tháng 4", "Tháng 5", "Tháng 6", "Tháng 7", "Tháng 8", "Tháng 9", "Tháng 10", "Tháng 11", "Tháng 12"]
+                }
+            };
+
+            var fromEl = document.getElementById('riskFromDate');
+            if (fromEl && !fromEl._flatpickr) {
+                flatpickr(fromEl, {
+                    dateFormat: "d/m/Y",
+                    allowInput: true,
+                    locale: vnLocale,
+                    static: false,
+                    onChange: function(selectedDates, dateStr) {
+                        if (!isRiskCheckingRunning) {
+                            loadSuppliersForModal();
+                        }
+                    }
+                });
+            }
+
+            var toEl = document.getElementById('riskToDate');
+            if (toEl && !toEl._flatpickr) {
+                flatpickr(toEl, {
+                    dateFormat: "d/m/Y",
+                    allowInput: true,
+                    locale: vnLocale,
+                    static: false,
+                    onChange: function(selectedDates, dateStr) {
+                        if (!isRiskCheckingRunning) {
+                            loadSuppliersForModal();
+                        }
+                    }
+                });
+            }
+        }
+    }
+
+    // Bấm nút icon lịch để mở popup chọn ngày
+    function openRiskDatePicker(inputId) {
+        initRiskDatePickers();
+        var el = document.getElementById(inputId);
+        if (el) {
+            if (el._flatpickr) {
+                el._flatpickr.open();
+            } else {
+                el.focus();
+            }
+        }
+    }
+
+    $(function() {
+        initRiskDatePickers();
+    });
+
     function openSupplierRiskModal() {
+        initRiskDatePickers();
+
         // Đồng bộ khoảng ngày từ bộ lọc hiện tại trên trang
         var curFrom = $('#inputFromDate').val() || '';
         var curTo = $('#inputToDate').val() || '';
@@ -168,8 +248,17 @@
             curTo = pad(today.getDate()) + '/' + pad(today.getMonth() + 1) + '/' + today.getFullYear();
         }
 
-        $('#riskFromDate').val(curFrom);
-        $('#riskToDate').val(curTo);
+        var fromEl = document.getElementById('riskFromDate');
+        var toEl = document.getElementById('riskToDate');
+
+        if (fromEl) {
+            fromEl.value = curFrom;
+            if (fromEl._flatpickr) fromEl._flatpickr.setDate(curFrom, false, "d/m/Y");
+        }
+        if (toEl) {
+            toEl.value = curTo;
+            if (toEl._flatpickr) toEl._flatpickr.setDate(curTo, false, "d/m/Y");
+        }
 
         // Nạp trước dữ liệu nhà cung cấp trong khoảng ngày này
         loadSuppliersForModal();
@@ -468,3 +557,4 @@
         });
     }
 </script>
+
