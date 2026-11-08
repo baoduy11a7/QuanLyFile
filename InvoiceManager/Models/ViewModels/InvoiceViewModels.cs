@@ -52,4 +52,31 @@ namespace InvoiceManager.Models.ViewModels
         public TaxAccount? CurrentTaxAccount { get; set; }
         public List<TaxAccount> AccessibleTaxAccounts { get; set; } = new();
     }
+
+    public class SupplierRiskItemDto
+    {
+        public string TaxCode { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string? Address { get; set; }
+        public int InvoiceCount { get; set; }
+        public decimal TotalAmount { get; set; }
+        public string Status { get; set; } = "Chưa kiểm tra";
+        public string RiskLevel { get; set; } = "Normal"; // Normal, Warning, HighRisk
+        public string? RiskReason { get; set; }
+        public DateTime? CheckedAt { get; set; }
+    }
+
+    public class SupplierCheckRequest
+    {
+        public string TaxCode { get; set; } = "";
+        public DateTime? FromDate { get; set; }
+        public DateTime? ToDate { get; set; }
+    }
+
+    public class SupplierRiskExportRequest
+    {
+        public DateTime? FromDate { get; set; }
+        public DateTime? ToDate { get; set; }
+        public List<SupplierRiskItemDto> Suppliers { get; set; } = new();
+    }
 }

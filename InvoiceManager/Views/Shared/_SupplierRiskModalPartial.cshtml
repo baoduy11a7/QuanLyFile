@@ -1,0 +1,470 @@
+@* Modal Kiểm tra trạng thái hoạt động của nhà cung cấp *@
+<div class="modal fade" id="modalSupplierRisk" tabindex="-1" aria-labelledby="modalSupplierRiskLabel" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+        <div class="modal-content shadow-lg border-0 rounded-4">
+            <!-- Modal Header -->
+            <div class="modal-header border-bottom py-3 px-4" style="background-color: #ffffff;">
+                <h5 class="modal-title fw-bold text-dark fs-5 mb-0" id="modalSupplierRiskLabel">
+                    Kiểm tra trạng thái hoạt động của nhà cung cấp
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng" onclick="stopSupplierRiskCheck()"></button>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="modal-body px-4 py-3" style="max-height: calc(85vh - 130px); overflow-y: auto;">
+                <div class="mb-3 text-secondary" style="font-size: 0.92rem;">
+                    Chọn khoảng thời gian để kiểm tra trạng thái hoạt động của nhà cung cấp.
+                </div>
+
+                <!-- Bộ chọn khoảng thời gian -->
+                <div class="row g-2 mb-3">
+                    <div class="col-12 col-sm-6">
+                        <div class="position-relative">
+                            <label class="form-label text-muted small position-absolute px-1 bg-white ms-2" style="top: -9px; z-index: 2; font-size: 0.78rem;">Từ ngày</label>
+                            <div class="input-group">
+                                <input type="text" id="riskFromDate" class="form-control rounded-3" placeholder="dd/MM/yyyy" style="padding-top: 0.65rem; padding-bottom: 0.65rem;" />
+                                <span class="input-group-text bg-white border-start-0 rounded-end-3 text-muted"><i class="bi bi-calendar3"></i></span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-sm-6">
+                        <div class="position-relative">
+                            <label class="form-label text-muted small position-absolute px-1 bg-white ms-2" style="top: -9px; z-index: 2; font-size: 0.78rem;">Đến ngày</label>
+                            <div class="input-group">
+                                <input type="text" id="riskToDate" class="form-control rounded-3" placeholder="dd/MM/yyyy" style="padding-top: 0.65rem; padding-bottom: 0.65rem;" />
+                                <span class="input-group-text bg-white border-start-0 rounded-end-3 text-muted"><i class="bi bi-calendar3"></i></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Khối 1: Chức năng -->
+                <div class="p-3 mb-2 rounded-3" style="background-color: #f0f7ff; border: 1px solid #d0e7ff;">
+                    <div class="fw-bold text-primary mb-1" style="font-size: 0.88rem;">1. Chức năng:</div>
+                    <div class="text-secondary" style="font-size: 0.88rem;">
+                        Kiểm tra trạng thái hoạt động của nhà cung cấp và cập nhật vào hóa đơn mua vào.
+                    </div>
+                </div>
+
+                <!-- Khối 2: Lưu ý về thời gian kiểm tra -->
+                <div class="p-3 mb-2 rounded-3" style="background-color: #f0f7ff; border: 1px solid #d0e7ff;">
+                    <div class="fw-bold text-primary mb-1" style="font-size: 0.88rem;">2. Lưu ý về thời gian kiểm tra:</div>
+                    <div class="text-secondary" style="font-size: 0.88rem;">
+                        Cứ mỗi 3 giây, ứng dụng sẽ kiểm tra trạng thái của 1 nhà cung cấp. Nếu trạng thái nhà cung cấp chưa được cập nhật hết thì vui lòng đợi nhé.
+                    </div>
+                </div>
+
+                <!-- Khối 3: Thông tin trạng thái nhà cung cấp -->
+                <div class="p-3 mb-2 rounded-3" style="background-color: #fffdf0; border: 1px solid #fef08a;">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <div class="fw-bold text-dark" style="font-size: 0.88rem;">
+                            3. Thông tin trạng thái nhà cung cấp:
+                        </div>
+                        <a href="javascript:void(0)" onclick="toggleSupplierList()" class="fw-bold text-decoration-none" style="color: #059669; font-size: 0.85rem;" id="btnToggleSupplierList">
+                            Xem danh sách <i class="bi bi-chevron-down ms-0.5"></i>
+                        </a>
+                    </div>
+                    <div class="text-dark" style="font-size: 0.88rem; line-height: 1.6;">
+                        <div>
+                            Đã tìm thấy <b id="riskTotalFound" class="text-primary">0</b> nhà cung cấp. 
+                            Đã kiểm tra <b id="riskCheckedRatio" class="text-primary">0/0</b> nhà cung cấp.
+                        </div>
+                        <div class="ps-2 mt-1">
+                            <div>• Nhà cung cấp đang hoạt động: <b id="riskActiveCount" class="text-success">0</b></div>
+                            <div>• Nhà cung cấp rủi ro: <b id="riskWarningCount" class="text-danger">0</b></div>
+                        </div>
+                    </div>
+
+                    <!-- Tiến trình đang kiểm tra (Hiện khi bấm nút Kiểm tra) -->
+                    <div id="riskProgressContainer" class="mt-3 pt-2 border-top border-warning-subtle d-none">
+                        <div class="d-flex justify-content-between align-items-center mb-1 small">
+                            <span id="riskCurrentCheckingText" class="text-primary fw-semibold text-truncate me-2" style="max-width: 80%;">
+                                <span class="spinner-border spinner-border-sm me-1" role="status"></span> Đang nạp danh sách nhà cung cấp...
+                            </span>
+                            <span id="riskPercentBadge" class="badge bg-success">0%</span>
+                        </div>
+                        <div class="progress" style="height: 7px; background-color: #e5e7eb;">
+                            <div id="riskProgressBar" class="progress-bar progress-bar-striped progress-bar-animated bg-success" role="progressbar" style="width: 0%;"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Khối 4: Xem kết quả sau khi kiểm tra -->
+                <div class="p-3 rounded-3" style="background-color: #fafafa; border: 1px solid #e5e7eb;">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <div class="fw-bold text-dark" style="font-size: 0.88rem;">
+                            4. Xem kết quả sau khi kiểm tra:
+                        </div>
+                        <div class="small text-muted" id="supplierSummaryNote">
+                            Tự động lưu vào trạng thái hóa đơn
+                        </div>
+                    </div>
+
+                    <!-- Bảng danh sách nhà cung cấp chi tiết (Có thể mở rộng / thu gọn) -->
+                    <div id="supplierListTableBox" class="mt-2">
+                        <div class="table-responsive rounded-2 border" style="max-height: 280px; overflow-y: auto;">
+                            <table class="table table-sm table-hover align-middle mb-0" style="font-size: 0.82rem;">
+                                <thead class="table-light sticky-top">
+                                    <tr class="text-secondary">
+                                        <th class="text-center" style="width: 40px;">STT</th>
+                                        <th style="width: 120px;">Mã số thuế</th>
+                                        <th>Tên nhà cung cấp</th>
+                                        <th class="text-center" style="width: 70px;">Số HĐ</th>
+                                        <th class="text-end" style="width: 110px;">Tổng tiền mua</th>
+                                        <th style="width: 150px;">Trạng thái Cổng Thuế</th>
+                                        <th class="text-center" style="width: 100px;">Đánh giá</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="supplierListTbody">
+                                    <tr>
+                                        <td colspan="7" class="text-center text-muted py-3">
+                                            Nhấn nút <b>"Kiểm tra"</b> để hệ thống tự động quét trạng thái các nhà cung cấp.
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="modal-footer border-top py-2 px-4 d-flex justify-content-between align-items-center" style="background-color: #f9fafb;">
+                <button type="button" class="btn text-white fw-semibold px-3 py-1.5 shadow-sm" style="background-color: #059669; border-color: #059669; font-size: 0.88rem;" onclick="exportSupplierRiskExcel()">
+                    <i class="bi bi-box-arrow-down me-1"></i> Xuất file trạng thái nhà cung cấp
+                </button>
+
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-outline-secondary px-3 py-1.5 fw-semibold d-none" id="btnStopRiskCheck" onclick="stopSupplierRiskCheck()" style="font-size: 0.88rem;">
+                        <i class="bi bi-pause-circle me-1"></i> Dừng lại
+                    </button>
+                    <button type="button" class="btn text-white fw-semibold px-4 py-1.5 shadow-sm" style="background-color: #059669; border-color: #059669; font-size: 0.88rem;" id="btnStartRiskCheck" onclick="startSupplierRiskCheck()">
+                        Kiểm tra
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Trạng thái kiểm tra nhà cung cấp rủi ro
+    var riskSuppliersData = [];
+    var isRiskCheckingRunning = false;
+    var riskCheckIntervalId = null;
+    var riskCurrentIndex = 0;
+
+    function openSupplierRiskModal() {
+        // Đồng bộ khoảng ngày từ bộ lọc hiện tại trên trang
+        var curFrom = $('#inputFromDate').val() || '';
+        var curTo = $('#inputToDate').val() || '';
+
+        if (!curFrom || !curTo) {
+            // Mặc định lấy tháng hiện tại nếu chưa có
+            var today = new Date();
+            var firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
+            var pad = function(n) { return n < 10 ? '0' + n : n; };
+            curFrom = pad(firstDay.getDate()) + '/' + pad(firstDay.getMonth() + 1) + '/' + firstDay.getFullYear();
+            curTo = pad(today.getDate()) + '/' + pad(today.getMonth() + 1) + '/' + today.getFullYear();
+        }
+
+        $('#riskFromDate').val(curFrom);
+        $('#riskToDate').val(curTo);
+
+        // Nạp trước dữ liệu nhà cung cấp trong khoảng ngày này
+        loadSuppliersForModal();
+
+        var modalEl = document.getElementById('modalSupplierRisk');
+        var bsModal = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
+        bsModal.show();
+    }
+
+    function toggleSupplierList() {
+        var box = $('#supplierListTableBox');
+        var btn = $('#btnToggleSupplierList');
+        if (box.is(':visible')) {
+            box.slideUp(200);
+            btn.html('Xem danh sách <i class="bi bi-chevron-down ms-0.5"></i>');
+        } else {
+            box.slideDown(200);
+            btn.html('Thu gọn danh sách <i class="bi bi-chevron-up ms-0.5"></i>');
+        }
+    }
+
+    // Tải danh sách nhà cung cấp từ các hóa đơn mua vào
+    function loadSuppliersForModal(onLoadedCallback) {
+        var fromDate = $('#riskFromDate').val();
+        var toDate = $('#riskToDate').val();
+
+        $('#riskTotalFound').html('<span class="spinner-border spinner-border-sm" role="status"></span>');
+        $('#supplierListTbody').html('<tr><td colspan="7" class="text-center text-muted py-3"><span class="spinner-border spinner-border-sm me-1 text-primary"></span> Đang nạp danh sách nhà cung cấp...</td></tr>');
+
+        $.ajax({
+            url: '/Invoice/GetPurchaseSuppliers',
+            type: 'GET',
+            data: { fromDate: fromDate, toDate: toDate },
+            cache: false,
+            success: function(res) {
+                if (res && res.success) {
+                    riskSuppliersData = res.data || [];
+                    $('#riskTotalFound').text(riskSuppliersData.length);
+                    $('#riskCheckedRatio').text('0/' + riskSuppliersData.length);
+                    $('#riskActiveCount').text(res.activeCount || 0);
+                    $('#riskWarningCount').text(res.warningCount || 0);
+
+                    renderSupplierTable();
+
+                    if (typeof onLoadedCallback === 'function') {
+                        onLoadedCallback();
+                    }
+                } else {
+                    $('#riskTotalFound').text('0');
+                    $('#supplierListTbody').html('<tr><td colspan="7" class="text-center text-danger py-3">' + (res.message || 'Không tìm thấy nhà cung cấp nào.') + '</td></tr>');
+                }
+            },
+            error: function() {
+                $('#riskTotalFound').text('0');
+                $('#supplierListTbody').html('<tr><td colspan="7" class="text-center text-danger py-3">Không thể kết nối máy chủ để lấy danh sách nhà cung cấp.</td></tr>');
+            }
+        });
+    }
+
+    // Khi người dùng đổi ngày thì tự động nạp lại danh sách
+    $('#riskFromDate, #riskToDate').on('change', function() {
+        if (!isRiskCheckingRunning) {
+            loadSuppliersForModal();
+        }
+    });
+
+    function renderSupplierTable() {
+        var tbody = $('#supplierListTbody');
+        if (!riskSuppliersData || riskSuppliersData.length === 0) {
+            tbody.html('<tr><td colspan="7" class="text-center text-muted py-3">Không có hóa đơn mua vào nào trong khoảng ngày đã chọn.</td></tr>');
+            return;
+        }
+
+        var html = '';
+        riskSuppliersData.forEach(function(s, idx) {
+            var isRisk = s.riskLevel === 'Warning' || s.riskLevel === 'HighRisk';
+            var rowClass = isRisk ? 'table-danger' : '';
+            var statusBadge = '';
+
+            if (s.checkedAt) {
+                if (isRisk) {
+                    statusBadge = '<span class="badge bg-danger-subtle text-danger border border-danger-subtle"><i class="bi bi-shield-x me-1"></i>Rủi ro</span>';
+                } else {
+                    statusBadge = '<span class="badge bg-success-subtle text-success border border-success-subtle"><i class="bi bi-shield-check me-1"></i>Hợp lệ</span>';
+                }
+            } else {
+                statusBadge = '<span class="badge bg-light text-secondary border">Chưa kiểm tra</span>';
+            }
+
+            html += `<tr class="${rowClass}" id="row_supp_${idx}">
+                <td class="text-center text-muted fw-bold">${idx + 1}</td>
+                <td><strong class="font-monospace text-dark">${s.taxCode}</strong></td>
+                <td>
+                    <div class="fw-semibold text-dark text-truncate" style="max-width: 240px;" title="${s.name}">${s.name}</div>
+                    ${s.address ? `<div class="text-muted small text-truncate" style="max-width: 240px; font-size: 0.75rem;" title="${s.address}">${s.address}</div>` : ''}
+                </td>
+                <td class="text-center fw-bold text-primary">${s.invoiceCount}</td>
+                <td class="text-end fw-semibold">${(s.totalAmount || 0).toLocaleString('vi-VN')} đ</td>
+                <td>
+                    <div class="small fw-semibold ${isRisk ? 'text-danger' : 'text-dark'}" id="status_text_${idx}">${s.status || 'Chưa kiểm tra'}</div>
+                    ${s.riskReason ? `<div class="small text-danger fst-italic" style="font-size: 0.74rem;">${s.riskReason}</div>` : ''}
+                </td>
+                <td class="text-center" id="badge_status_${idx}">${statusBadge}</td>
+            </tr>`;
+        });
+
+        tbody.html(html);
+    }
+
+    // Bắt đầu chạy kiểm tra từng nhà cung cấp (mỗi 3 giây kiểm tra 1 NCC)
+    function startSupplierRiskCheck() {
+        if (isRiskCheckingRunning) return;
+
+        if (!riskSuppliersData || riskSuppliersData.length === 0) {
+            loadSuppliersForModal(function() {
+                if (riskSuppliersData.length > 0) {
+                    executeSupplierRiskCheckLoop();
+                } else {
+                    alert('Không tìm thấy nhà cung cấp nào để kiểm tra trong khoảng thời gian này.');
+                }
+            });
+            return;
+        }
+
+        executeSupplierRiskCheckLoop();
+    }
+
+    function executeSupplierRiskCheckLoop() {
+        isRiskCheckingRunning = true;
+        riskCurrentIndex = 0;
+
+        $('#btnStartRiskCheck').addClass('d-none');
+        $('#btnStopRiskCheck').removeClass('d-none');
+        $('#riskProgressContainer').removeClass('d-none');
+
+        // Reset bộ đếm kiểm tra
+        var activeCount = 0;
+        var warningCount = 0;
+
+        function checkNextSupplier() {
+            if (!isRiskCheckingRunning) return;
+
+            if (riskCurrentIndex >= riskSuppliersData.length) {
+                // Đã kiểm tra xong toàn bộ
+                finishSupplierRiskCheck();
+                return;
+            }
+
+            var item = riskSuppliersData[riskCurrentIndex];
+            var currentIdx = riskCurrentIndex;
+            var currentNum = currentIdx + 1;
+            var total = riskSuppliersData.length;
+            var pct = Math.round((currentNum / total) * 100);
+
+            $('#riskProgressBar').css('width', pct + '%');
+            $('#riskPercentBadge').text(pct + '%');
+            $('#riskCheckedRatio').text(currentNum + '/' + total);
+            $('#riskCurrentCheckingText').html(`<span class="spinner-border spinner-border-sm me-1 text-primary" role="status"></span> Đang kiểm tra nhà cung cấp [${currentNum}/${total}]: <b>${item.taxCode}</b> - ${item.name}`);
+
+            // Highlight dòng đang kiểm tra trên bảng
+            $(`#row_supp_${currentIdx}`).addClass('table-info');
+
+            var token = $('input[name="__RequestVerificationToken"]').val();
+
+            $.ajax({
+                url: '/Invoice/CheckSingleSupplierStatus',
+                type: 'POST',
+                contentType: 'application/json',
+                headers: { "RequestVerificationToken": token },
+                data: JSON.stringify({
+                    taxCode: item.taxCode,
+                    fromDate: $('#riskFromDate').val(),
+                    toDate: $('#riskToDate').val()
+                }),
+                success: function(res) {
+                    $(`#row_supp_${currentIdx}`).removeClass('table-info');
+
+                    if (res && res.success) {
+                        item.checkedAt = new Date();
+                        item.status = res.status;
+                        item.riskLevel = res.riskLevel;
+                        item.riskReason = res.riskReason;
+                        if (res.companyName) item.name = res.companyName;
+                        if (res.address) item.address = res.address;
+
+                        if (res.isRisk) {
+                            warningCount++;
+                            $(`#row_supp_${currentIdx}`).addClass('table-danger');
+                            $(`#status_text_${currentIdx}`).addClass('text-danger').text(res.status);
+                            $(`#badge_status_${currentIdx}`).html('<span class="badge bg-danger text-white"><i class="bi bi-shield-x me-1"></i>Rủi ro</span>');
+                        } else {
+                            activeCount++;
+                            $(`#status_text_${currentIdx}`).removeClass('text-danger').addClass('text-success').text(res.status || 'Đang hoạt động');
+                            $(`#badge_status_${currentIdx}`).html('<span class="badge bg-success-subtle text-success border border-success-subtle"><i class="bi bi-shield-check me-1"></i>Hợp lệ</span>');
+                        }
+
+                        $('#riskActiveCount').text(activeCount);
+                        $('#riskWarningCount').text(warningCount);
+                    }
+                },
+                error: function() {
+                    $(`#row_supp_${currentIdx}`).removeClass('table-info');
+                    $(`#status_text_${currentIdx}`).text('Lỗi kết nối kiểm tra');
+                },
+                complete: function() {
+                    riskCurrentIndex++;
+                    if (isRiskCheckingRunning) {
+                        // Đúng yêu cầu: cứ mỗi 3 giây kiểm tra 1 nhà cung cấp
+                        riskCheckIntervalId = setTimeout(checkNextSupplier, 3000);
+                    }
+                }
+            });
+        }
+
+        // Bắt đầu kiểm tra nhà cung cấp đầu tiên ngay lập tức
+        checkNextSupplier();
+    }
+
+    function stopSupplierRiskCheck() {
+        isRiskCheckingRunning = false;
+        if (riskCheckIntervalId) {
+            clearTimeout(riskCheckIntervalId);
+            riskCheckIntervalId = null;
+        }
+
+        $('#btnStartRiskCheck').removeClass('d-none').text('Tiếp tục kiểm tra');
+        $('#btnStopRiskCheck').addClass('d-none');
+        $('#riskCurrentCheckingText').html('<i class="bi bi-pause-circle-fill text-warning me-1"></i> Đã tạm dừng kiểm tra.');
+    }
+
+    function finishSupplierRiskCheck() {
+        isRiskCheckingRunning = false;
+        if (riskCheckIntervalId) {
+            clearTimeout(riskCheckIntervalId);
+            riskCheckIntervalId = null;
+        }
+
+        $('#btnStartRiskCheck').removeClass('d-none').text('Kiểm tra lại');
+        $('#btnStopRiskCheck').addClass('d-none');
+        $('#riskCurrentCheckingText').html('<i class="bi bi-check-circle-fill text-success me-1"></i> <strong>Đã hoàn thành kiểm tra toàn bộ nhà cung cấp!</strong>');
+
+        // Tự động làm mới bảng hóa đơn nền nếu có cảnh báo mới
+        if (typeof window.applyInvoiceFilter === 'function') {
+            window.applyInvoiceFilter();
+        }
+    }
+
+    // Xuất file Excel báo cáo trạng thái nhà cung cấp
+    function exportSupplierRiskExcel() {
+        if (!riskSuppliersData || riskSuppliersData.length === 0) {
+            alert('Không có dữ liệu nhà cung cấp để xuất file Excel.');
+            return;
+        }
+
+        var btn = event ? event.target.closest('button') : null;
+        var origHtml = btn ? btn.innerHTML : '';
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status"></span> Đang xuất file...';
+        }
+
+        fetch('/Invoice/ExportSupplierRiskExcel', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'RequestVerificationToken': $('input[name="__RequestVerificationToken"]').val()
+            },
+            body: JSON.stringify({
+                fromDate: $('#riskFromDate').val(),
+                toDate: $('#riskToDate').val(),
+                suppliers: riskSuppliersData
+            })
+        })
+        .then(function(res) {
+            if (!res.ok) throw new Error('Lỗi khi xuất file Excel');
+            return res.blob();
+        })
+        .then(function(blob) {
+            var url = window.URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = url;
+            a.download = 'BaoCao_TrangThai_NhaCungCap_' + new Date().toISOString().slice(0, 10) + '.xlsx';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            window.URL.revokeObjectURL(url);
+        })
+        .catch(function(err) {
+            alert('Lỗi xuất Excel: ' + err.message);
+        })
+        .finally(function() {
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = origHtml;
+            }
+        });
+    }
+</script>

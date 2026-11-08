@@ -23,6 +23,7 @@ namespace InvoiceManager.Controllers
         private readonly ISyncService _syncService;
         private readonly IInvoiceFileService _invoiceFileService;
         private readonly IOriginalInvoiceConfigService? _origConfigService;
+        private readonly ITaxCodeLookupService? _taxCodeLookupService;
 
         public InvoiceController(
             ApplicationDbContext db,
@@ -31,7 +32,8 @@ namespace InvoiceManager.Controllers
             IExportService exportService,
             ISyncService syncService,
             IInvoiceFileService invoiceFileService,
-            IOriginalInvoiceConfigService? origConfigService = null)
+            IOriginalInvoiceConfigService? origConfigService = null,
+            ITaxCodeLookupService? taxCodeLookupService = null)
         {
             _db = db;
             _taxAccountContext = taxAccountContext;
@@ -40,6 +42,7 @@ namespace InvoiceManager.Controllers
             _syncService = syncService;
             _invoiceFileService = invoiceFileService;
             _origConfigService = origConfigService;
+            _taxCodeLookupService = taxCodeLookupService;
         }
 
         public async Task<IActionResult> Index(InvoiceFilterViewModel filter)
@@ -1074,5 +1077,256 @@ namespace InvoiceManager.Controllers
 
             return File(zipBytes, "application/zip", fileName);
         }
+
+        #region Kiểm tra trạng thái hoạt động & rủi ro của nhà cung cấp
+
+        [HttpGet]
+        public async Task<IActionResult> GetPurchaseSuppliers(string? fromDate, string? toDate, CancellationToken ct)
+        {
+            var taxAccountId = await _taxAccountContext.GetCurrentTaxAccountIdAsync();
+            if (!taxAccountId.HasValue) return Json(new { success = false, message = "Chưa chọn công ty/hộ kinh doanh." });
+
+            var query = _db.Invoices
+                .AsNoTracking()
+                .Where(i => i.TaxAccountId == taxAccountId.Value && i.InvoiceType == "Purchase");
+
+            if (!string.IsNullOrWhiteSpace(fromDate) && DateTime.TryParseExact(fromDate.Trim(), new[] { "dd/MM/yyyy", "yyyy-MM-dd" }, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var pFrom))
+            {
+                query = query.Where(i => i.IssueDate >= pFrom.Date);
+            }
+            if (!string.IsNullOrWhiteSpace(toDate) && DateTime.TryParseExact(toDate.Trim(), new[] { "dd/MM/yyyy", "yyyy-MM-dd" }, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var pTo))
+            {
+                query = query.Where(i => i.IssueDate <= pTo.Date.AddDays(1).AddTicks(-1));
+            }
+
+            var rawSuppliers = await query
+                .Where(i => !string.IsNullOrEmpty(i.SellerTaxCode))
+                .GroupBy(i => i.SellerTaxCode)
+                .Select(g => new
+                {
+                    TaxCode = g.Key,
+                    Name = g.OrderByDescending(x => x.IssueDate).Select(x => x.SellerName).FirstOrDefault() ?? "",
+                    Address = g.OrderByDescending(x => x.IssueDate).Select(x => x.SellerAddress).FirstOrDefault(),
+                    InvoiceCount = g.Count(),
+                    TotalAmount = g.Sum(x => x.TotalAmount),
+                    HasWarning = g.Any(x => x.RiskLevel == "Warning" || x.RiskLevel == "HighRisk"),
+                    RiskReason = g.Where(x => !string.IsNullOrEmpty(x.RiskReason)).Select(x => x.RiskReason).FirstOrDefault()
+                })
+                .ToListAsync(ct);
+
+            var items = rawSuppliers.Select(s => new SupplierRiskItemDto
+            {
+                TaxCode = s.TaxCode,
+                Name = s.Name,
+                Address = s.Address,
+                InvoiceCount = s.InvoiceCount,
+                TotalAmount = s.TotalAmount,
+                Status = s.HasWarning ? (s.RiskReason ?? "Có cảnh báo rủi ro") : "Đang hoạt động",
+                RiskLevel = s.HasWarning ? "Warning" : "Normal",
+                RiskReason = s.RiskReason
+            }).OrderByDescending(x => x.InvoiceCount).ToList();
+
+            return Json(new
+            {
+                success = true,
+                totalCount = items.Count,
+                activeCount = items.Count(x => x.RiskLevel == "Normal"),
+                warningCount = items.Count(x => x.RiskLevel != "Normal"),
+                data = items
+            });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> CheckSingleSupplierStatus([FromBody] SupplierCheckRequest req, CancellationToken ct)
+        {
+            var taxAccountId = await _taxAccountContext.GetCurrentTaxAccountIdAsync();
+            if (!taxAccountId.HasValue) return Json(new { success = false, message = "Chưa chọn công ty/hộ kinh doanh." });
+
+            if (string.IsNullOrWhiteSpace(req?.TaxCode))
+            {
+                return Json(new { success = false, message = "Mã số thuế không hợp lệ." });
+            }
+
+            var cleanTaxCode = System.Text.RegularExpressions.Regex.Replace(req.TaxCode.Trim(), @"[^\d\-]", "");
+            var lookupService = _taxCodeLookupService ?? HttpContext.RequestServices.GetRequiredService<ITaxCodeLookupService>();
+
+            var lookupResult = await lookupService.LookupAsync(cleanTaxCode, ct);
+
+            string riskLevel = "Normal";
+            string? riskReason = null;
+            string displayStatus = "Đang hoạt động";
+
+            if (!lookupResult.Success)
+            {
+                if (lookupResult.Message?.Contains("không tồn tại") == true)
+                {
+                    riskLevel = "HighRisk";
+                    riskReason = "Mã số thuế không tồn tại trên hệ thống dữ liệu Thuế Quốc gia";
+                    displayStatus = "Không tồn tại trên Cổng Thuế";
+                }
+                else
+                {
+                    displayStatus = lookupResult.Message ?? "Không xác định";
+                }
+            }
+            else
+            {
+                displayStatus = lookupResult.Status ?? "Đang hoạt động";
+                var lowerStatus = displayStatus.ToLower();
+
+                if (lowerStatus.Contains("ngừng hoạt động") ||
+                    lowerStatus.Contains("đóng mã số thuế") ||
+                    lowerStatus.Contains("đã đóng mst") ||
+                    lowerStatus.Contains("không hoạt động tại địa chỉ") ||
+                    lowerStatus.Contains("bỏ trốn") ||
+                    lowerStatus.Contains("rủi ro cao") ||
+                    lowerStatus.Contains("chưa hoàn thành thủ tục đóng mst"))
+                {
+                    riskLevel = "Warning";
+                    riskReason = $"Nhà cung cấp có trạng thái rủi ro thuế: {displayStatus}";
+                }
+                else if (lowerStatus.Contains("tạm nghỉ") || lowerStatus.Contains("tạm ngưng"))
+                {
+                    riskLevel = "Warning";
+                    riskReason = $"Nhà cung cấp tạm nghỉ kinh doanh: {displayStatus}";
+                }
+                else
+                {
+                    riskLevel = "Normal";
+                    riskReason = null;
+                }
+            }
+
+            // Tự động cập nhật trạng thái rủi ro vào các hóa đơn mua vào của nhà cung cấp này
+            var affectedInvoices = await _db.Invoices
+                .Where(i => i.TaxAccountId == taxAccountId.Value && i.InvoiceType == "Purchase" && i.SellerTaxCode == cleanTaxCode)
+                .ToListAsync(ct);
+
+            foreach (var inv in affectedInvoices)
+            {
+                inv.RiskLevel = riskLevel;
+                inv.RiskReason = riskReason;
+            }
+
+            if (affectedInvoices.Any())
+            {
+                await _db.SaveChangesAsync(ct);
+            }
+
+            return Json(new
+            {
+                success = true,
+                taxCode = cleanTaxCode,
+                companyName = lookupResult.CompanyName ?? "",
+                address = lookupResult.Address ?? "",
+                status = displayStatus,
+                riskLevel = riskLevel,
+                riskReason = riskReason,
+                isRisk = riskLevel != "Normal",
+                updatedInvoiceCount = affectedInvoices.Count
+            });
+        }
+
+        [HttpPost]
+        public async Task<IActionResult> ExportSupplierRiskExcel([FromBody] SupplierRiskExportRequest req)
+        {
+            var taxAccountId = await _taxAccountContext.GetCurrentTaxAccountIdAsync();
+            var taxAccount = await _taxAccountContext.GetCurrentTaxAccountAsync();
+
+            using var workbook = new ClosedXML.Excel.XLWorkbook();
+            var ws = workbook.Worksheets.Add("TrangThaiNhaCungCap");
+
+            // Header thông tin đơn vị
+            ws.Cell(1, 1).Value = $"ĐƠN VỊ: {taxAccount?.CompanyName?.ToUpper() ?? "DOANH NGHIỆP"}";
+            ws.Cell(1, 1).Style.Font.Bold = true;
+            ws.Cell(2, 1).Value = $"MÃ SỐ THUẾ: {taxAccount?.TaxCode ?? ""} - ĐỊA CHỈ: {taxAccount?.Address ?? ""}";
+
+            ws.Cell(4, 1).Value = "BẢNG TỔNG HỢP TRẠNG THÁI HOẠT ĐỘNG VÀ ĐÁNH GIÁ RỦI RO NHÀ CUNG CẤP";
+            ws.Cell(4, 1).Style.Font.Bold = true;
+            ws.Cell(4, 1).Style.Font.FontSize = 14;
+            ws.Cell(4, 1).Style.Alignment.Horizontal = ClosedXML.Excel.XLAlignmentHorizontalValues.Center;
+            ws.Range(4, 1, 4, 8).Merge();
+
+            var fromStr = req.FromDate?.ToString("dd/MM/yyyy") ?? "Tất cả";
+            var toStr = req.ToDate?.ToString("dd/MM/yyyy") ?? "Tất cả";
+            ws.Cell(5, 1).Value = $"Khoảng thời gian kiểm tra: {fromStr} đến {toStr} | Ngày lập báo cáo: {DateTime.Now:dd/MM/yyyy HH:mm}";
+            ws.Cell(5, 1).Style.Font.Italic = true;
+            ws.Cell(5, 1).Style.Alignment.Horizontal = ClosedXML.Excel.XLAlignmentHorizontalValues.Center;
+            ws.Range(5, 1, 5, 8).Merge();
+
+            // Tiêu đề bảng
+            int headerRow = 7;
+            string[] headers = { "STT", "Mã số thuế", "Tên nhà cung cấp", "Địa chỉ", "Số HĐ mua vào", "Tổng tiền mua (đ)", "Trạng thái Cổng Thuế", "Đánh giá rủi ro" };
+            for (int col = 0; col < headers.Length; col++)
+            {
+                var cell = ws.Cell(headerRow, col + 1);
+                cell.Value = headers[col];
+                cell.Style.Font.Bold = true;
+                cell.Style.Fill.BackgroundColor = ClosedXML.Excel.XLColor.FromHtml("#059669");
+                cell.Style.Font.FontColor = ClosedXML.Excel.XLColor.White;
+                cell.Style.Alignment.Horizontal = ClosedXML.Excel.XLAlignmentHorizontalValues.Center;
+                cell.Style.Alignment.Vertical = ClosedXML.Excel.XLAlignmentVerticalValues.Center;
+                cell.Style.Border.OutsideBorder = ClosedXML.Excel.XLBorderStyleValues.Thin;
+            }
+
+            int row = headerRow + 1;
+            int idx = 1;
+            var suppliers = req.Suppliers ?? new List<SupplierRiskItemDto>();
+
+            foreach (var s in suppliers)
+            {
+                ws.Cell(row, 1).Value = idx++;
+                ws.Cell(row, 1).Style.Alignment.Horizontal = ClosedXML.Excel.XLAlignmentHorizontalValues.Center;
+
+                ws.Cell(row, 2).Value = s.TaxCode;
+                ws.Cell(row, 2).Style.Alignment.Horizontal = ClosedXML.Excel.XLAlignmentHorizontalValues.Center;
+
+                ws.Cell(row, 3).Value = s.Name;
+                ws.Cell(row, 4).Value = s.Address ?? "";
+
+                ws.Cell(row, 5).Value = s.InvoiceCount;
+                ws.Cell(row, 5).Style.Alignment.Horizontal = ClosedXML.Excel.XLAlignmentHorizontalValues.Right;
+                ws.Cell(row, 5).Style.NumberFormat.Format = "#,##0";
+
+                ws.Cell(row, 6).Value = s.TotalAmount;
+                ws.Cell(row, 6).Style.Alignment.Horizontal = ClosedXML.Excel.XLAlignmentHorizontalValues.Right;
+                ws.Cell(row, 6).Style.NumberFormat.Format = "#,##0";
+
+                ws.Cell(row, 7).Value = s.Status;
+
+                bool isRisk = s.RiskLevel == "Warning" || s.RiskLevel == "HighRisk";
+                var riskCell = ws.Cell(row, 8);
+                riskCell.Value = isRisk ? (s.RiskReason ?? "Cảnh báo rủi ro") : "Bình thường / Đang hoạt động";
+                riskCell.Style.Font.Bold = isRisk;
+
+                if (isRisk)
+                {
+                    ws.Range(row, 1, row, 8).Style.Fill.BackgroundColor = ClosedXML.Excel.XLColor.FromHtml("#fef2f2");
+                    riskCell.Style.Font.FontColor = ClosedXML.Excel.XLColor.FromHtml("#dc2626");
+                }
+
+                for (int c = 1; c <= 8; c++)
+                {
+                    ws.Cell(row, c).Style.Border.OutsideBorder = ClosedXML.Excel.XLBorderStyleValues.Thin;
+                }
+
+                row++;
+            }
+
+            ws.Columns().AdjustToContents();
+            ws.Column(1).Width = 6;
+            ws.Column(2).Width = 16;
+            ws.Column(3).Width = 35;
+            ws.Column(4).Width = 30;
+
+            using var ms = new MemoryStream();
+            workbook.SaveAs(ms);
+            var bytes = ms.ToArray();
+            var fileName = $"BaoCao_TrangThai_NhaCungCap_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx";
+            return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
+        }
+
+        #endregion
     }
 }
