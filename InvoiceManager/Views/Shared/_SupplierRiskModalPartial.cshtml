@@ -307,13 +307,19 @@
                         onLoadedCallback();
                     }
                 } else {
+                    riskSuppliersData = [];
                     $('#riskTotalFound').text('0');
+                    $('#riskCheckedRatio').text('0/0');
                     $('#supplierListTbody').html('<tr><td colspan="7" class="text-center text-danger py-3">' + (res.message || 'Không tìm thấy nhà cung cấp nào.') + '</td></tr>');
+                    if (typeof onLoadedCallback === 'function') onLoadedCallback();
                 }
             },
             error: function() {
+                riskSuppliersData = [];
                 $('#riskTotalFound').text('0');
+                $('#riskCheckedRatio').text('0/0');
                 $('#supplierListTbody').html('<tr><td colspan="7" class="text-center text-danger py-3">Không thể kết nối máy chủ để lấy danh sách nhà cung cấp.</td></tr>');
+                if (typeof onLoadedCallback === 'function') onLoadedCallback();
             }
         });
     }

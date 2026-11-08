@@ -1088,43 +1088,52 @@ namespace InvoiceManager.Controllers
 
             var query = _db.Invoices
                 .AsNoTracking()
-                .Where(i => i.TaxAccountId == taxAccountId.Value && i.InvoiceType == "Purchase");
+                .Where(i => i.TaxAccountId == taxAccountId.Value && (i.InvoiceType == "MuaVao" || i.InvoiceType == "Purchase"));
 
-            if (!string.IsNullOrWhiteSpace(fromDate) && DateTime.TryParseExact(fromDate.Trim(), new[] { "dd/MM/yyyy", "yyyy-MM-dd" }, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var pFrom))
+            if (!string.IsNullOrWhiteSpace(fromDate) && DateTime.TryParseExact(fromDate.Trim(), new[] { "dd/MM/yyyy", "d/M/yyyy", "yyyy-MM-dd" }, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var pFrom))
             {
                 query = query.Where(i => i.IssueDate >= pFrom.Date);
             }
-            if (!string.IsNullOrWhiteSpace(toDate) && DateTime.TryParseExact(toDate.Trim(), new[] { "dd/MM/yyyy", "yyyy-MM-dd" }, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var pTo))
+            if (!string.IsNullOrWhiteSpace(toDate) && DateTime.TryParseExact(toDate.Trim(), new[] { "dd/MM/yyyy", "d/M/yyyy", "yyyy-MM-dd" }, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var pTo))
             {
                 query = query.Where(i => i.IssueDate <= pTo.Date.AddDays(1).AddTicks(-1));
             }
 
-            var rawSuppliers = await query
+            var invoices = await query
                 .Where(i => !string.IsNullOrEmpty(i.SellerTaxCode))
-                .GroupBy(i => i.SellerTaxCode)
-                .Select(g => new
+                .Select(i => new
                 {
-                    TaxCode = g.Key,
-                    Name = g.OrderByDescending(x => x.IssueDate).Select(x => x.SellerName).FirstOrDefault() ?? "",
-                    Address = g.OrderByDescending(x => x.IssueDate).Select(x => x.SellerAddress).FirstOrDefault(),
-                    InvoiceCount = g.Count(),
-                    TotalAmount = g.Sum(x => x.TotalAmount),
-                    HasWarning = g.Any(x => x.RiskLevel == "Warning" || x.RiskLevel == "HighRisk"),
-                    RiskReason = g.Where(x => !string.IsNullOrEmpty(x.RiskReason)).Select(x => x.RiskReason).FirstOrDefault()
+                    i.SellerTaxCode,
+                    i.SellerName,
+                    i.SellerAddress,
+                    i.TotalAmount,
+                    i.RiskLevel,
+                    i.RiskReason,
+                    i.IssueDate
                 })
                 .ToListAsync(ct);
 
-            var items = rawSuppliers.Select(s => new SupplierRiskItemDto
-            {
-                TaxCode = s.TaxCode,
-                Name = s.Name,
-                Address = s.Address,
-                InvoiceCount = s.InvoiceCount,
-                TotalAmount = s.TotalAmount,
-                Status = s.HasWarning ? (s.RiskReason ?? "Có cảnh báo rủi ro") : "Đang hoạt động",
-                RiskLevel = s.HasWarning ? "Warning" : "Normal",
-                RiskReason = s.RiskReason
-            }).OrderByDescending(x => x.InvoiceCount).ToList();
+            var items = invoices
+                .GroupBy(i => i.SellerTaxCode)
+                .Select(g =>
+                {
+                    var latest = g.OrderByDescending(x => x.IssueDate).First();
+                    var hasWarning = g.Any(x => x.RiskLevel == "Warning" || x.RiskLevel == "HighRisk");
+                    var reason = g.Where(x => !string.IsNullOrEmpty(x.RiskReason)).Select(x => x.RiskReason).FirstOrDefault();
+                    return new SupplierRiskItemDto
+                    {
+                        TaxCode = g.Key,
+                        Name = latest.SellerName ?? "",
+                        Address = latest.SellerAddress,
+                        InvoiceCount = g.Count(),
+                        TotalAmount = g.Sum(x => x.TotalAmount),
+                        Status = hasWarning ? (reason ?? "Có cảnh báo rủi ro") : "Đang hoạt động",
+                        RiskLevel = hasWarning ? "Warning" : "Normal",
+                        RiskReason = reason
+                    };
+                })
+                .OrderByDescending(x => x.InvoiceCount)
+                .ToList();
 
             return Json(new
             {
@@ -1200,7 +1209,7 @@ namespace InvoiceManager.Controllers
 
             // Tự động cập nhật trạng thái rủi ro vào các hóa đơn mua vào của nhà cung cấp này
             var affectedInvoices = await _db.Invoices
-                .Where(i => i.TaxAccountId == taxAccountId.Value && i.InvoiceType == "Purchase" && i.SellerTaxCode == cleanTaxCode)
+                .Where(i => i.TaxAccountId == taxAccountId.Value && (i.InvoiceType == "MuaVao" || i.InvoiceType == "Purchase") && i.SellerTaxCode == cleanTaxCode)
                 .ToListAsync(ct);
 
             foreach (var inv in affectedInvoices)
