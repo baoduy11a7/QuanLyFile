@@ -584,8 +584,9 @@
                             var stage = jobProgress.stage || 'Đang xử lý...';
                             var isFinished = jobProgress.isFinished;
                             var status = jobProgress.status;
-                            var isFailed = status === 'Failed' || status === 'Cancelled'
-                                || (stage && (stage.toLowerCase().indexOf('thất bại') >= 0 || stage.toLowerCase().indexOf('không đúng') >= 0));
+                            var isCompleted = status === 'Completed';
+                            var isFailed = !isCompleted && (status === 'Failed' || status === 'Cancelled'
+                                || (stage && (stage.toLowerCase().indexOf('thất bại') >= 0 || stage.toLowerCase().indexOf('sai mật khẩu') >= 0 || stage.toLowerCase().indexOf('không đúng') >= 0)));
 
                             if (isFailed) {
                                 status = 'Failed';
@@ -677,7 +678,7 @@
             var taxCode = acc ? acc.taxCode : '';
             var isHkd = acc && (acc.businessType === 'Household' || acc.businessType === 'HoKinhDoanh');
 
-            var isFailed = p.status === 'Failed' || (p.stage && (p.stage.toLowerCase().indexOf('thất bại') >= 0 || p.stage.toLowerCase().indexOf('không đúng') >= 0));
+            var isFailed = p.status !== 'Completed' && (p.status === 'Failed' || (p.stage && (p.stage.toLowerCase().indexOf('thất bại') >= 0 || p.stage.toLowerCase().indexOf('sai mật khẩu') >= 0 || p.stage.toLowerCase().indexOf('không đúng') >= 0)));
             if (isFailed) {
                 failedCount++;
             } else {

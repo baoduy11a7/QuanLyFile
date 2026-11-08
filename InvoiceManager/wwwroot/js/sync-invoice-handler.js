@@ -370,18 +370,68 @@
 
                     failPollCount = 0;
 
-                    // Kiểm tra điều kiện LỖI để kết thúc đồng bộ ngay
-                    var isFailed = res.status === 'Failed'
-                        || res.status === 'Cancelled'
+                    // 1. NẾU HOÀN THÀNH THÀNH CÔNG (res.status === 'Completed') -> XỬ LÝ NGAY LẬP TỨC
+                    if (res.status === 'Completed' || (res.isFinished && res.status !== 'Failed' && res.status !== 'Cancelled' && (!res.errorMessage || res.errorMessage.length === 0))) {
+                        clearInterval(syncPollingTimer);
+                        syncPollingTimer = null;
+                        activeSyncJobId = null;
+
+                        // Tắt hoàn toàn biểu tượng spinner quay và thay bằng dấu tích xanh
+                        $('#syncLiveSpinner').addClass('d-none');
+                        $('#syncLiveSuccessIcon').removeClass('d-none');
+                        $('#syncLiveErrorIcon').addClass('d-none');
+
+                        // Tắt animation và chuyển thanh progress bar sang màu xanh lá 100%
+                        $('#syncLiveProgressBar').css('width', '100%')
+                            .removeClass('progress-bar-animated progress-bar-striped bg-teal bg-danger')
+                            .addClass('bg-success');
+                        $('#syncLivePercentBadge').text('100%').removeClass('bg-teal bg-danger').addClass('bg-success');
+                        $('#syncLiveStageText').text('Đồng bộ hoàn tất thành công!');
+
+                        var stats = [];
+                        if (res.totalFound > 0) stats.push('Tìm thấy ' + res.totalFound + ' HĐ');
+                        if (res.newCount > 0) stats.push(res.newCount + ' mới');
+                        if (res.duplicateCount > 0) stats.push(res.duplicateCount + ' đã đủ file');
+                        if (res.failedCount > 0) stats.push(res.failedCount + ' lỗi');
+                        if (stats.length > 0) {
+                            $('#syncLiveStatsText').text(stats.join(' • '));
+                        }
+
+                        resetSyncButtons();
+                        loadSyncHistory(true);
+
+                        var summaryMsg = res.stage || 'Đã đồng bộ xong toàn bộ hóa đơn từ Cổng Tổng cục Thuế.';
+                        $('#syncModalAlert').removeClass('d-none alert-danger').addClass('alert-success')
+                            .html('<i class="bi bi-check-circle-fill me-1"></i> <strong>Đồng bộ hóa đơn thành công!</strong> ' + summaryMsg);
+
+                        // Cuộn lên đầu modal để người dùng thấy thông báo
+                        $('#modalSyncInvoices .modal-body').animate({ scrollTop: 0 }, 200);
+
+                        // Popup thông báo hoàn tất thành công
+                        setTimeout(function () {
+                            alert('🎉 ĐỒNG BỘ HÓA ĐƠN THÀNH CÔNG!\n\n' + summaryMsg);
+                        }, 200);
+
+                        // Tự động làm mới bảng hóa đơn trên màn hình chính nếu có
+                        if (typeof window.applyInvoiceFilter === 'function') {
+                            window.applyInvoiceFilter();
+                        } else if (typeof window.reloadInvoicesTable === 'function') {
+                            window.reloadInvoicesTable();
+                        }
+                        return;
+                    }
+
+                    // 2. KIỂM TRA ĐIỀU KIỆN LỖI THẬT SỰ (CHỈ KHI CHƯA COMPLETED)
+                    var isFailed = (res.status === 'Failed' || res.status === 'Cancelled')
                         || (res.isFinished && res.status !== 'Completed')
+                        || (res.errorMessage && res.errorMessage.length > 0)
                         || (res.stage && (
                             res.stage.toLowerCase().indexOf('thất bại') >= 0 ||
-                            res.stage.toLowerCase().indexOf('không đúng') >= 0 ||
-                            res.stage.toLowerCase().indexOf('hết hạn') >= 0 ||
                             res.stage.toLowerCase().indexOf('sai mật khẩu') >= 0 ||
-                            (res.stage.toLowerCase().indexOf('lỗi') >= 0 && (res.percent === 100 || res.percent <= 10))
-                        ))
-                        || (res.errorMessage && res.errorMessage.length > 0 && res.status !== 'Completed');
+                            res.stage.toLowerCase().indexOf('tài khoản đã bị khoá') >= 0 ||
+                            res.stage.toLowerCase().indexOf('mật khẩu không đúng') >= 0 ||
+                            res.stage.toLowerCase().indexOf('hết hạn phiên đăng nhập') >= 0
+                        ));
 
                     if (isFailed) {
                         var errText = res.errorMessage || res.stage || 'Lỗi khi đồng bộ hóa đơn từ Cổng Thuế.';
@@ -389,7 +439,8 @@
                         return;
                     }
 
-                    var percent = Math.max(10, Math.min(100, res.percent || 10));
+                    // 3. TIẾN TRÌNH ĐANG CHẠY BÌNH THƯỜNG
+                    var percent = Math.max(10, Math.min(99, res.percent || 10));
                     $('#syncLiveProgressBar').css('width', percent + '%');
                     $('#syncLivePercentBadge').text(percent + '%');
 
@@ -405,47 +456,6 @@
 
                     if (stats.length > 0) {
                         $('#syncLiveStatsText').text(stats.join(' • '));
-                    }
-
-                    // Nếu hoàn thành thành công
-                    if (res.status === 'Completed' || (res.isFinished && res.status === 'Completed')) {
-                        clearInterval(syncPollingTimer);
-                        syncPollingTimer = null;
-                        activeSyncJobId = null;
-
-                        // 1. TẮT HOÀN TOÀN BIỂU TƯỢNG QUAY VÒNG TRÒN VÀ THAY BẰNG DẤU TÍCH XANH
-                        $('#syncLiveSpinner').addClass('d-none');
-                        $('#syncLiveSuccessIcon').removeClass('d-none');
-                        $('#syncLiveErrorIcon').addClass('d-none');
-
-                        // 2. Tắt animation chuyển động của thanh progress bar
-                        $('#syncLiveProgressBar').css('width', '100%')
-                            .removeClass('progress-bar-animated progress-bar-striped bg-teal bg-danger')
-                            .addClass('bg-success');
-                        $('#syncLivePercentBadge').text('100%').removeClass('bg-teal bg-danger').addClass('bg-success');
-                        $('#syncLiveStageText').text('Đồng bộ hoàn tất thành công!');
-
-                        resetSyncButtons();
-                        loadSyncHistory(true);
-
-                        var summaryMsg = res.stage || 'Đã đồng bộ xong toàn bộ hóa đơn từ Cổng Tổng cục Thuế.';
-                        $('#syncModalAlert').removeClass('d-none alert-danger').addClass('alert-success')
-                            .html('<i class="bi bi-check-circle-fill me-1"></i> <strong>Đồng bộ hóa đơn thành công!</strong> ' + summaryMsg);
-
-                        // Cuộn lên đầu modal để người dùng thấy thông báo
-                        $('#modalSyncInvoices .modal-body').animate({ scrollTop: 0 }, 200);
-
-                        // 3. THÔNG BÁO RÕ RÀNG BẰNG POPUP (KHÔNG ĐỂ NGƯỜI DÙNG PHẢI ĐỢI QUAY VÒNG NỮA)
-                        setTimeout(function () {
-                            alert('🎉 ĐỒNG BỘ HÓA ĐƠN THÀNH CÔNG!\n\n' + summaryMsg);
-                        }, 200);
-
-                        // Tự động làm mới bảng hóa đơn trên màn hình chính nếu có
-                        if (typeof window.applyInvoiceFilter === 'function') {
-                            window.applyInvoiceFilter();
-                        } else if (typeof window.reloadInvoicesTable === 'function') {
-                            window.reloadInvoicesTable();
-                        }
                     }
                 },
                 error: function () {
