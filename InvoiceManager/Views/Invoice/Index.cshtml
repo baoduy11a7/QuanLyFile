@@ -1832,8 +1832,7 @@
 
             </div>
 
-            <div class="modal-body p-0 flex-grow-1 overflow-hidden" id="invoiceModalBody">
-
+            <div class="modal-body p-0 flex-grow-1" id="invoiceModalBody" style="height: calc(100vh - 120px); min-height: 650px; background: #525659;">
                 <div class="d-flex justify-content-center align-items-center h-100 py-5">
 
                     <div class="spinner-border text-primary" role="status">
@@ -2510,17 +2509,14 @@
 
 
             $.get('/Invoice/Detail/' + id, function(html) {
-
                 $('#invoiceModalBody').html(html);
-
                 $('#invoiceModalFooterActions').html(
-
-                    '<button type="button" class="btn btn-danger btn-sm" onclick="downloadOriginalPdf(' + id + ')"><i class="bi bi-file-earmark-pdf-fill me-1"></i> Tải PDF gốc</button> ' +
-
-                    '<a href="/Invoice/DownloadRawXml/' + id + '" target="_blank" class="btn btn-outline-secondary btn-sm"><i class="bi bi-filetype-xml me-1"></i> Tải XML gốc</a>'
-
+                    '<div class="d-flex gap-2 flex-wrap">' +
+                        '<a href="/Invoice/ViewHtml/' + id + '" target="_blank" class="btn btn-outline-primary btn-sm fw-semibold"><i class="bi bi-printer me-1"></i> In hóa đơn</a> ' +
+                        '<button type="button" class="btn btn-danger btn-sm fw-semibold" onclick="downloadOriginalPdf(' + id + ')"><i class="bi bi-file-earmark-pdf-fill me-1"></i> Tải PDF gốc</button> ' +
+                        '<a href="/Invoice/DownloadRawXml/' + id + '" target="_blank" class="btn btn-outline-secondary btn-sm"><i class="bi bi-filetype-xml me-1"></i> Xem XML</a>' +
+                    '</div>'
                 );
-
             }).fail(function() {
 
                 $('#invoiceModalBody').html('<div class="alert alert-danger m-3">Không thể tải thông tin hóa đơn.</div>');

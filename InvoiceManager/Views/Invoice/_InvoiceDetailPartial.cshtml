@@ -16,16 +16,16 @@
     }
 }
 
-<div id="originalPdfViewerContainer" class="w-100 h-100 overflow-hidden" style="background: #525659;">
+<div id="originalPdfViewerContainer" class="w-100 h-100 d-flex flex-column" style="background: #525659; min-height: 72vh;">
     @if (hasOriginalPdf)
     {
-        <iframe src="/api/invoices/@Model.Id/original-pdf" class="w-100 h-100 border-0 d-block" style="background: #525659; overflow: hidden;" title="Bản thể hiện PDF gốc @Model.InvoiceSymbol - @Model.InvoiceNumber"></iframe>
+        <iframe src="/api/invoices/@Model.Id/original-pdf#view=FitH&toolbar=1" class="w-100 flex-grow-1 border-0 d-block" style="background: #525659; min-height: 72vh;" title="Bản thể hiện PDF gốc @Model.InvoiceSymbol - @Model.InvoiceNumber"></iframe>
     }
     else
     {
-        <div class="d-flex flex-column justify-content-center align-items-center text-white h-100">
+        <div class="d-flex flex-column justify-content-center align-items-center text-white h-100 py-5" style="min-height: 72vh;">
             <div class="spinner-border text-light mb-3" role="status"></div>
-            <div class="fw-semibold">Đang tải PDF hóa đơn gốc từ Tổng cục Thuế (@Model.InvoiceSymbol - @Model.InvoiceNumber)...</div>
+            <div class="fw-semibold">Đang tải bản thể hiện hóa đơn điện tử (@Model.InvoiceSymbol - @Model.InvoiceNumber)...</div>
         </div>
     }
 </div>
@@ -45,9 +45,9 @@
         var container = document.getElementById('originalPdfViewerContainer');
         if (container) {
             container.innerHTML =
-                '<div class="d-flex flex-column justify-content-center align-items-center text-white h-100">' +
+                '<div class="d-flex flex-column justify-content-center align-items-center text-white h-100 py-5" style="min-height: 72vh;">' +
                     '<div class="spinner-border text-light mb-3" role="status"></div>' +
-                    '<div class="fw-semibold">Đang tải PDF hóa đơn gốc từ Tổng cục Thuế...</div>' +
+                    '<div class="fw-semibold">Đang tải bản thể hiện hóa đơn điện tử...</div>' +
                 '</div>';
         }
 
@@ -64,41 +64,29 @@
                     var blobUrl = URL.createObjectURL(blob);
                     if (container) {
                         container.innerHTML =
-                            '<iframe src="' + blobUrl + '" class="w-100 h-100 border-0 d-block" style="background: #525659; overflow: hidden;" title="Bản thể hiện PDF gốc"></iframe>';
+                            '<iframe src="' + blobUrl + '#view=FitH&toolbar=1" class="w-100 flex-grow-1 border-0 d-block" style="background: #525659; min-height: 72vh;" title="Bản thể hiện PDF gốc"></iframe>';
                     }
                 });
             }
 
-            return res.text().then(function(text) {
-                var errObj = null;
-                try { errObj = JSON.parse(text); } catch (e) { }
-                var msg = (errObj && errObj.message) ? errObj.message : (text || ('Lỗi HTTP ' + res.status + ' khi gọi Tổng cục Thuế.'));
-                var code = (errObj && errObj.errorCode) ? errObj.errorCode : ('HTTP_' + res.status);
-
-                if (container) {
-                    container.innerHTML =
-                        '<div class="d-flex justify-content-center align-items-center p-4 h-100" style="background: #f8fafc;">' +
-                            '<div class="alert alert-danger text-start shadow-sm mb-0" style="max-width: 680px;">' +
-                                '<div class="d-flex align-items-center mb-2">' +
-                                    '<i class="bi bi-exclamation-octagon-fill fs-4 me-2 text-danger"></i>' +
-                                    '<strong class="fs-6">Không thể lấy tệp PDF gốc từ Tổng cục Thuế (' + escapeHtmlText(code) + ')</strong>' +
-                                '</div>' +
-                                '<div class="small text-dark mb-3">' + escapeHtmlText(msg) + '</div>' +
-                                '<button type="button" class="btn btn-sm btn-danger" onclick="viewOriginalPdf(' + invoiceId + ')">' +
-                                    '<i class="bi bi-arrow-clockwise me-1"></i> Thử lại' +
-                                '</button>' +
-                            '</div>' +
-                        '</div>';
-                }
-            });
+            // Nếu không có tệp PDF gốc từ Cổng Thuế -> Tự động chuyển sang hiển thị bản thể hiện HTML chuẩn toàn bộ hóa đơn
+            if (container) {
+                container.innerHTML =
+                    '<div class="d-flex flex-column h-100 w-100" style="min-height: 72vh; background: #ffffff;">' +
+                        '<div class="alert alert-info py-1.5 px-3 mb-0 small border-0 border-bottom rounded-0 d-flex justify-content-between align-items-center bg-info-subtle text-info-emphasis">' +
+                            '<div><i class="bi bi-info-circle-fill me-1 text-info"></i> Bản thể hiện chuẩn hóa đơn điện tử từ dữ liệu XML gốc Tổng cục Thuế</div>' +
+                            '<a href="/Invoice/ViewHtml/' + invoiceId + '" target="_blank" class="btn btn-xs btn-outline-primary py-0 px-2 fw-semibold" style="font-size: 0.76rem;"><i class="bi bi-box-arrow-up-right me-1"></i> Mở tab riêng</a>' +
+                        '</div>' +
+                        '<iframe src="/Invoice/ViewHtml/' + invoiceId + '" class="w-100 flex-grow-1 border-0 d-block" style="background: #ffffff; min-height: 70vh;" title="Bản thể hiện hóa đơn điện tử chuẩn"></iframe>' +
+                    '</div>';
+            }
         })
         .catch(function(err) {
             if (container) {
+                // Khi lỗi mạng cũng hiển thị bản thể hiện HTML
                 container.innerHTML =
-                    '<div class="d-flex justify-content-center align-items-center p-4 h-100" style="background: #f8fafc;">' +
-                        '<div class="alert alert-danger mb-0" style="max-width: 650px;">' +
-                            '<strong>Lỗi kết nối khi gọi API lấy PDF gốc:</strong> ' + escapeHtmlText(err.message || err) +
-                        '</div>' +
+                    '<div class="d-flex flex-column h-100 w-100" style="min-height: 72vh; background: #ffffff;">' +
+                        '<iframe src="/Invoice/ViewHtml/' + invoiceId + '" class="w-100 flex-grow-1 border-0 d-block" style="background: #ffffff; min-height: 70vh;" title="Bản thể hiện hóa đơn điện tử chuẩn"></iframe>' +
                     '</div>';
             }
         });
