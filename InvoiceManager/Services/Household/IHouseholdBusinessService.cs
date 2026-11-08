@@ -12,6 +12,7 @@ namespace InvoiceManager.Services.Household
         Task<TaxAccount> CreateHouseholdBusinessAsync(HouseholdCreationRequest req, string userId);
         Task<HouseholdSummaryViewModel> BuildSummaryAsync(HouseholdCreationRequest req);
         Task<bool> ChangeHouseholdGroupAsync(ChangeHouseholdGroupRequest req, string userId);
+        Task<HouseholdBusinessProfile?> GetProfileAsync(int taxAccountId);
         string SuggestTaxAuthorityByAddress(string address);
         Task<IReadOnlyList<LedgerAssignmentConfig>> GetLedgersForGroupAndMethodAsync(string groupCode, string methodCode, bool hasOtherTaxes);
     }

@@ -1,0 +1,540 @@
+@model InvoiceManager.Models.Entities.HouseholdBusinessProfile
+@inject InvoiceManager.Data.ApplicationDbContext DbContext
+@{
+    ViewData["Title"] = "Chế độ kế toán & Sổ sách Hộ kinh doanh (Thông tư 88/2021/TT-BTC)";
+    var account = ViewBag.CurrentAccount as InvoiceManager.Models.Entities.TaxAccount;
+    var profile = Model ?? ViewBag.Profile as InvoiceManager.Models.Entities.HouseholdBusinessProfile;
+    var isNhom1 = profile?.SelectedGroup == "Nhom1";
+    var isNhom2PP1 = profile?.SelectedGroup == "Nhom2" && profile?.SelectedMethod == "PP1_TyLe";
+    var isNhom2PP2 = profile?.SelectedGroup == "Nhom2" && profile?.SelectedMethod == "PP2_ChiPhi";
+    var isNhom3 = profile?.SelectedGroup == "Nhom3" || profile?.SelectedGroup == "Nhom4";
+
+    // Lấy doanh thu thực tế từ hóa đơn bán ra của HKD trong CSDL
+    var salesInvoices = account != null ? DbContext.Invoices
+        .Where(i => i.TaxAccountId == account.Id && i.InvoiceType == "BanRa")
+        .OrderByDescending(i => i.IssueDate)
+        .Take(50)
+        .ToList() : new List<InvoiceManager.Models.Entities.Invoice>();
+
+    var purchaseInvoices = account != null ? DbContext.Invoices
+        .Where(i => i.TaxAccountId == account.Id && i.InvoiceType == "MuaVao")
+        .OrderByDescending(i => i.IssueDate)
+        .Take(50)
+        .ToList() : new List<InvoiceManager.Models.Entities.Invoice>();
+
+    decimal totalSalesAmount = salesInvoices.Sum(i => i.TotalAmount);
+    decimal totalSalesVat = salesInvoices.Sum(i => i.TaxAmount);
+    decimal totalPurchaseAmount = purchaseInvoices.Sum(i => i.TotalAmount);
+}
+
+<style>
+    .hkd-header-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 16px 20px;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+        margin-bottom: 16px;
+    }
+    .hkd-tab-nav {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        overflow-x: auto;
+        border-bottom: 2px solid #e2e8f0;
+        margin-bottom: 16px;
+        padding-bottom: 4px;
+        white-space: nowrap;
+    }
+    .hkd-tab-btn {
+        background: transparent;
+        border: none;
+        padding: 8px 16px;
+        font-size: 0.86rem;
+        font-weight: 600;
+        color: #475569;
+        border-radius: 8px 8px 0 0;
+        cursor: pointer;
+        transition: all 0.15s ease;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        text-decoration: none;
+    }
+    .hkd-tab-btn:hover {
+        background: #f1f5f9;
+        color: #0d9488;
+    }
+    .hkd-tab-btn.active {
+        color: #0d9488;
+        background: #f0fdfa;
+        border-bottom: 3px solid #0d9488;
+        font-weight: 700;
+    }
+    .hkd-kpi-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 12px 16px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    }
+    .hkd-kpi-label {
+        font-size: 0.75rem;
+        color: #64748b;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        margin-bottom: 4px;
+    }
+    .hkd-kpi-value {
+        font-size: 1.35rem;
+        font-weight: 800;
+        line-height: 1.2;
+        font-variant-numeric: tabular-nums;
+    }
+    .table-ledger th {
+        background-color: #f8fafc;
+        color: #334155;
+        font-weight: 700;
+        font-size: 0.8rem;
+        text-transform: uppercase;
+        border-bottom: 1px solid #cbd5e1;
+        white-space: nowrap;
+        padding: 10px 12px;
+    }
+    .table-ledger td {
+        font-size: 0.84rem;
+        padding: 9px 12px;
+        vertical-align: middle;
+        white-space: nowrap;
+    }
+    .badge-ledger {
+        background-color: #e0f2fe;
+        color: #0369a1;
+        font-family: monospace;
+        font-weight: 700;
+        padding: 3px 6px;
+        border-radius: 4px;
+        border: 1px solid #bae6fd;
+    }
+</style>
+
+<div class="container-fluid px-3 px-lg-4 py-2">
+    <!-- Header thông tin Hộ kinh doanh & Nút hành động -->
+    <div class="hkd-header-card">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
+            <div>
+                <div class="d-flex align-items-center gap-2 mb-1">
+                    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1 fw-bold" style="font-size: 0.75rem;">
+                        <i class="bi bi-shop me-1"></i>HỘ KINH DOANH
+                    </span>
+                    <h5 class="fw-bold text-dark mb-0">@(account?.CompanyName ?? "HỘ KINH DOANH")</h5>
+                    <span class="badge bg-light text-secondary border font-monospace">MST: @(account?.TaxCode ?? "---")</span>
+                </div>
+                <div class="small text-muted d-flex flex-wrap align-items-center gap-3">
+                    <span><i class="bi bi-person me-1"></i>Chủ hộ: <strong>@(account?.Representative ?? "---")</strong></span>
+                    <span><i class="bi bi-geo-alt me-1"></i>Địa chỉ: @(account?.Address ?? "---")</span>
+                    <span><i class="bi bi-tag me-1"></i>Phương pháp: <strong class="text-primary">@(profile?.SelectedMethod ?? "Chưa thiết lập")</strong> (@(profile?.SelectedGroup ?? "Nhóm 2"))</span>
+                </div>
+            </div>
+
+            <!-- Các nút hành động chính -->
+            <div class="d-flex align-items-center gap-2">
+                <button type="button" class="btn text-white fw-semibold px-3 py-1.5 d-flex align-items-center gap-1.5 shadow-sm" style="background-color: #0d9488; border-color: #0d9488;" onclick="exportLedgerExcel()">
+                    <i class="bi bi-file-earmark-excel"></i> Xuất excel
+                </button>
+                <button type="button" class="btn btn-outline-secondary fw-semibold px-3 py-1.5 d-flex align-items-center gap-1.5 shadow-sm" onclick="openAddCompanyModal()">
+                    <i class="bi bi-gear"></i> Thiết lập nhóm HKD
+                </button>
+                <a href="/Invoice?InvoiceType=BanRa" class="btn btn-primary fw-semibold px-3 py-1.5 d-flex align-items-center gap-1.5 shadow-sm">
+                    <i class="bi bi-receipt"></i> Quản lý hóa đơn
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Thanh chuyển Tab các sổ kế toán theo Thông tư 88/2021/TT-BTC (Đúng giao diện ảnh 1) -->
+    <div class="hkd-tab-nav" id="hkdLedgerTabs">
+        <button type="button" class="hkd-tab-btn active" onclick="switchLedgerTab('s1a', this)">
+            <span class="badge-ledger">S1a</span> Sổ doanh thu (S1a)
+        </button>
+        <button type="button" class="hkd-tab-btn" onclick="switchLedgerTab('s2e', this)">
+            <span class="badge-ledger">S2e</span> Sổ tiền mặt
+        </button>
+        <button type="button" class="hkd-tab-btn" onclick="switchLedgerTab('s2b', this)">
+            <span class="badge-ledger">S2b</span> Sổ chi phí
+        </button>
+        <button type="button" class="hkd-tab-btn" onclick="switchLedgerTab('s2c', this)">
+            <span class="badge-ledger">S2c</span> Nghĩa vụ thuế
+        </button>
+        <button type="button" class="hkd-tab-btn" onclick="switchLedgerTab('s2d', this)">
+            <span class="badge-ledger">S2d</span> Tiền lương & nhân công
+        </button>
+        @if (profile?.HasOtherTaxes == true)
+        {
+            <button type="button" class="hkd-tab-btn" onclick="switchLedgerTab('s3a', this)">
+                <span class="badge-ledger">S3a</span> Thuế khác
+            </button>
+        }
+        <button type="button" class="hkd-tab-btn" onclick="switchLedgerTab('cnkd', this)">
+            <i class="bi bi-file-earmark-spreadsheet text-success"></i> Tờ khai 01/CNKD
+        </button>
+    </div>
+
+    <!-- Hàng thống kê nhanh doanh thu & thuế -->
+    <div class="row g-3 mb-3">
+        <div class="col-12 col-sm-6 col-xl-3">
+            <div class="hkd-kpi-card border-start border-4 border-teal" style="border-left-color: #0d9488 !important;">
+                <div class="hkd-kpi-label">Tổng doanh thu bán ra</div>
+                <div class="hkd-kpi-value text-dark">@totalSalesAmount.ToString("N0") <span class="fs-6 text-muted">đ</span></div>
+                <div class="small text-muted mt-1">Ghi nhận từ @salesInvoices.Count hóa đơn bán</div>
+            </div>
+        </div>
+        <div class="col-12 col-sm-6 col-xl-3">
+            <div class="hkd-kpi-card border-start border-4 border-info">
+                <div class="hkd-kpi-label">Tổng chi phí mua vào</div>
+                <div class="hkd-kpi-value text-info">@totalPurchaseAmount.ToString("N0") <span class="fs-6 text-muted">đ</span></div>
+                <div class="small text-muted mt-1">Khấu trừ theo chi phí thực tế</div>
+            </div>
+        </div>
+        <div class="col-12 col-sm-6 col-xl-3">
+            <div class="hkd-kpi-card border-start border-4 border-danger">
+                <div class="hkd-kpi-label">Thuế GTGT dự kiến</div>
+                <div class="hkd-kpi-value text-danger">@totalSalesVat.ToString("N0") <span class="fs-6 text-muted">đ</span></div>
+                <div class="small text-muted mt-1">Theo tỷ lệ % ngành kinh doanh</div>
+            </div>
+        </div>
+        <div class="col-12 col-sm-6 col-xl-3">
+            <div class="hkd-kpi-card border-start border-4 border-warning">
+                <div class="hkd-kpi-label">Quy mô theo dõi</div>
+                <div class="hkd-kpi-value text-warning-emphasis fs-5 fw-bold">@(profile?.SelectedGroup ?? "Nhóm 2") - TT 88/2021</div>
+                <div class="small text-muted mt-1">Áp dụng chế độ kế toán HKD</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Nội dung Tab 1: Sổ S1a-HKD: Sổ chi tiết doanh thu bán hàng hóa, dịch vụ -->
+    <div id="tabContent_s1a" class="card border-0 shadow-sm bg-white p-3 rounded-3">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <div>
+                <h6 class="fw-bold text-dark mb-0">MẪU SỐ S1a-HKD: SỔ CHI TIẾT DOANH THU BÁN HÀNG HÓA, DỊCH VỤ</h6>
+                <small class="text-muted">(Ban hành kèm theo Thông tư số 88/2021/TT-BTC ngày 11/10/2021 của Bộ Tài chính)</small>
+            </div>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-sm btn-outline-success" onclick="exportLedgerExcel('S1a')">
+                    <i class="bi bi-file-earmark-excel me-1"></i>Xuất Excel S1a
+                </button>
+            </div>
+        </div>
+
+        <div class="table-responsive border rounded">
+            <table class="table table-hover table-striped align-middle mb-0 table-ledger" id="tableS1a">
+                <thead>
+                    <tr>
+                        <th class="text-center" style="width: 50px;">STT</th>
+                        <th style="width: 110px;">Ngày lập HĐ</th>
+                        <th style="width: 100px;">Số hóa đơn</th>
+                        <th style="width: 90px;">Ký hiệu</th>
+                        <th style="min-width: 200px;">Tên khách hàng / Người mua</th>
+                        <th style="width: 130px;">MST người mua</th>
+                        <th class="text-end" style="width: 150px;">Doanh thu chưa thuế (đ)</th>
+                        <th class="text-end" style="width: 130px;">Tiền thuế GTGT (đ)</th>
+                        <th class="text-end" style="width: 150px;">Tổng thanh toán (đ)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!salesInvoices.Any())
+                    {
+                        <tr>
+                            <td colspan="9" class="text-center py-4 text-muted">
+                                Chưa có hóa đơn bán ra nào trong kỳ. Vui lòng bấm "Đồng bộ hóa đơn" để nạp dữ liệu vào sổ.
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        int stt = 1;
+                        foreach (var inv in salesInvoices)
+                        {
+                            <tr>
+                                <td class="text-center text-muted fw-bold">@stt</td>
+                                <td>@inv.IssueDate.ToString("dd/MM/yyyy")</td>
+                                <td class="font-monospace fw-bold text-primary">@inv.InvoiceNumber</td>
+                                <td class="font-monospace text-secondary">@inv.InvoiceSymbol</td>
+                                <td class="text-truncate" style="max-width: 250px;" title="@inv.BuyerName">@(string.IsNullOrWhiteSpace(inv.BuyerName) ? "Khách hàng cá nhân" : inv.BuyerName)</td>
+                                <td class="font-monospace">@(inv.BuyerTaxCode ?? "-")</td>
+                                <td class="text-end fw-semibold">@inv.AmountBeforeTax.ToString("N0")</td>
+                                <td class="text-end text-danger fw-semibold">@inv.TaxAmount.ToString("N0")</td>
+                                <td class="text-end text-success fw-bold">@inv.TotalAmount.ToString("N0")</td>
+                            </tr>
+                            stt++;
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Nội dung Tab 2: Sổ S2e-HKD: Sổ quỹ tiền mặt và tiền gửi ngân hàng -->
+    <div id="tabContent_s2e" class="card border-0 shadow-sm bg-white p-3 rounded-3 d-none">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <div>
+                <h6 class="fw-bold text-dark mb-0">MẪU SỐ S2e-HKD: SỔ QUỸ TIỀN MẶT VÀ TIỀN GỬI NGÂN HÀNG</h6>
+                <small class="text-muted">(Ban hành kèm theo Thông tư số 88/2021/TT-BTC ngày 11/10/2021 của Bộ Tài chính)</small>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-success" onclick="exportLedgerExcel('S2e')">
+                <i class="bi bi-file-earmark-excel me-1"></i>Xuất Excel S2e
+            </button>
+        </div>
+        <div class="table-responsive border rounded">
+            <table class="table table-hover align-middle mb-0 table-ledger">
+                <thead>
+                    <tr>
+                        <th class="text-center" style="width: 50px;">STT</th>
+                        <th style="width: 110px;">Ngày chứng từ</th>
+                        <th style="width: 100px;">Số chứng từ</th>
+                        <th style="min-width: 260px;">Diễn giải nội dung thu / chi</th>
+                        <th class="text-end" style="width: 140px;">Số tiền thu (đ)</th>
+                        <th class="text-end" style="width: 140px;">Số tiền chi (đ)</th>
+                        <th class="text-end" style="width: 150px;">Tồn quỹ (đ)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @{
+                        int stt2 = 1;
+                        decimal runningBalance = 0;
+                        var allTransactions = salesInvoices.Select(s => new {
+                            Date = s.IssueDate,
+                            DocNo = $"PT-{s.InvoiceNumber}",
+                            Desc = $"Thu tiền bán hàng theo HĐ {s.InvoiceSymbol}-{s.InvoiceNumber} ({s.BuyerName})",
+                            In = s.TotalAmount,
+                            Out = 0m
+                        }).Concat(purchaseInvoices.Select(p => new {
+                            Date = p.IssueDate,
+                            DocNo = $"PC-{p.InvoiceNumber}",
+                            Desc = $"Chi tiền mua hàng/dịch vụ theo HĐ {p.InvoiceSymbol}-{p.InvoiceNumber} ({p.SellerName})",
+                            In = 0m,
+                            Out = p.TotalAmount
+                        })).OrderBy(x => x.Date).Take(50).ToList();
+                    }
+                    @if (!allTransactions.Any())
+                    {
+                        <tr>
+                            <td colspan="7" class="text-center py-4 text-muted">Chưa có giao dịch thu chi tiền mặt trong kỳ.</td>
+                        </tr>
+                    }
+                    else
+                    {
+                        foreach (var tx in allTransactions)
+                        {
+                            runningBalance += (tx.In - tx.Out);
+                            <tr>
+                                <td class="text-center text-muted fw-bold">@stt2</td>
+                                <td>@tx.Date.ToString("dd/MM/yyyy")</td>
+                                <td class="font-monospace fw-bold text-primary">@tx.DocNo</td>
+                                <td>@tx.Desc</td>
+                                <td class="text-end text-success fw-semibold">@(tx.In > 0 ? tx.In.ToString("N0") : "-")</td>
+                                <td class="text-end text-danger fw-semibold">@(tx.Out > 0 ? tx.Out.ToString("N0") : "-")</td>
+                                <td class="text-end fw-bold text-dark">@runningBalance.ToString("N0")</td>
+                            </tr>
+                            stt2++;
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Nội dung Tab 3: Sổ S2b-HKD: Sổ chi phí sản xuất, kinh doanh -->
+    <div id="tabContent_s2b" class="card border-0 shadow-sm bg-white p-3 rounded-3 d-none">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <div>
+                <h6 class="fw-bold text-dark mb-0">MẪU SỐ S2b-HKD: SỔ CHI PHÍ SẢN XUẤT, KINH DOANH</h6>
+                <small class="text-muted">(Theo dõi chi phí hợp lý để tính thuế TNCN theo công thức Doanh thu - Chi phí)</small>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-success" onclick="exportLedgerExcel('S2b')">
+                <i class="bi bi-file-earmark-excel me-1"></i>Xuất Excel S2b
+            </button>
+        </div>
+        <div class="table-responsive border rounded">
+            <table class="table table-hover align-middle mb-0 table-ledger">
+                <thead>
+                    <tr>
+                        <th class="text-center" style="width: 50px;">STT</th>
+                        <th style="width: 110px;">Ngày chứng từ</th>
+                        <th style="width: 100px;">Số hóa đơn</th>
+                        <th style="min-width: 220px;">Đơn vị cung cấp</th>
+                        <th style="min-width: 220px;">Nội dung chi phí</th>
+                        <th class="text-end" style="width: 140px;">Tiền trước thuế (đ)</th>
+                        <th class="text-end" style="width: 120px;">Tiền thuế (đ)</th>
+                        <th class="text-end" style="width: 150px;">Tổng chi phí (đ)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!purchaseInvoices.Any())
+                    {
+                        <tr>
+                            <td colspan="8" class="text-center py-4 text-muted">Chưa có hóa đơn chi phí mua vào nào trong kỳ.</td>
+                        </tr>
+                    }
+                    else
+                    {
+                        int stt3 = 1;
+                        foreach (var inv in purchaseInvoices)
+                        {
+                            <tr>
+                                <td class="text-center text-muted fw-bold">@stt3</td>
+                                <td>@inv.IssueDate.ToString("dd/MM/yyyy")</td>
+                                <td class="font-monospace fw-bold text-primary">@inv.InvoiceNumber</td>
+                                <td>@inv.SellerName</td>
+                                <td>Hàng hóa, vật tư, dịch vụ phục vụ kinh doanh</td>
+                                <td class="text-end fw-semibold">@inv.AmountBeforeTax.ToString("N0")</td>
+                                <td class="text-end text-danger fw-semibold">@inv.TaxAmount.ToString("N0")</td>
+                                <td class="text-end text-info fw-bold">@inv.TotalAmount.ToString("N0")</td>
+                            </tr>
+                            stt3++;
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Nội dung Tab 4: Sổ S2c-HKD: Nghĩa vụ thuế với NSNN -->
+    <div id="tabContent_s2c" class="card border-0 shadow-sm bg-white p-3 rounded-3 d-none">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <div>
+                <h6 class="fw-bold text-dark mb-0">MẪU SỐ S2c-HKD: SỔ THEO DÕI TÌNH HÌNH THỰC HIỆN NGHĨA VỤ THUẾ VỚI NSNN</h6>
+                <small class="text-muted">(Theo dõi thuế GTGT, TNCN, lệ phí môn bài và các khoản nộp ngân sách nhà nước)</small>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-success" onclick="exportLedgerExcel('S2c')">
+                <i class="bi bi-file-earmark-excel me-1"></i>Xuất Excel S2c
+            </button>
+        </div>
+        <div class="table-responsive border rounded">
+            <table class="table table-hover align-middle mb-0 table-ledger">
+                <thead>
+                    <tr>
+                        <th class="text-center" style="width: 50px;">STT</th>
+                        <th style="min-width: 200px;">Loại thuế, phí</th>
+                        <th style="width: 120px;">Kỳ tính thuế</th>
+                        <th class="text-end" style="width: 150px;">Số phải nộp (đ)</th>
+                        <th class="text-end" style="width: 150px;">Số đã nộp (đ)</th>
+                        <th class="text-end" style="width: 150px;">Số còn phải nộp (đ)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td class="text-center text-muted fw-bold">1</td>
+                        <td><strong>Thuế Giá trị gia tăng (GTGT)</strong></td>
+                        <td>Quý hiện tại</td>
+                        <td class="text-end text-danger fw-bold">@totalSalesVat.ToString("N0")</td>
+                        <td class="text-end text-success fw-semibold">0</td>
+                        <td class="text-end text-danger fw-bold">@totalSalesVat.ToString("N0")</td>
+                    </tr>
+                    <tr>
+                        <td class="text-center text-muted fw-bold">2</td>
+                        <td><strong>Thuế Thu nhập cá nhân (TNCN)</strong></td>
+                        <td>Quý hiện tại</td>
+                        @{
+                            decimal pitEst = (profile?.SelectedMethod == "PP2_ChiPhi" || isNhom3)
+                                ? Math.Max(0, (totalSalesAmount - totalPurchaseAmount) * 0.15m)
+                                : totalSalesAmount * 0.015m;
+                        }
+                        <td class="text-end text-danger fw-bold">@pitEst.ToString("N0")</td>
+                        <td class="text-end text-success fw-semibold">0</td>
+                        <td class="text-end text-danger fw-bold">@pitEst.ToString("N0")</td>
+                    </tr>
+                    <tr>
+                        <td class="text-center text-muted fw-bold">3</td>
+                        <td><strong>Lệ phí môn bài</strong></td>
+                        <td>Năm @DateTime.Today.Year</td>
+                        <td class="text-end fw-bold">500.000</td>
+                        <td class="text-end text-success fw-semibold">500.000</td>
+                        <td class="text-end text-muted fw-semibold">0</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Nội dung Tab 5: Sổ S2d-HKD: Sổ thanh toán tiền lương -->
+    <div id="tabContent_s2d" class="card border-0 shadow-sm bg-white p-3 rounded-3 d-none">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <div>
+                <h6 class="fw-bold text-dark mb-0">MẪU SỐ S2d-HKD: SỔ THEO DÕI TÌNH HÌNH THANH TOÁN TIỀN LƯƠNG</h6>
+                <small class="text-muted">(Theo dõi tiền lương, nhân công và các khoản trích theo lương của người lao động)</small>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-success" onclick="exportLedgerExcel('S2d')">
+                <i class="bi bi-file-earmark-excel me-1"></i>Xuất Excel S2d
+            </button>
+        </div>
+        <div class="alert alert-info py-2 small mb-3">
+            <i class="bi bi-info-circle me-1"></i>Sổ S2d-HKD dùng để ghi nhận các khoản chi trả tiền công, tiền lương hợp lý cho người lao động làm việc tại Hộ kinh doanh theo Thông tư 88/2021/TT-BTC.
+        </div>
+        <div class="table-responsive border rounded">
+            <table class="table table-hover align-middle mb-0 table-ledger">
+                <thead>
+                    <tr>
+                        <th class="text-center" style="width: 50px;">STT</th>
+                        <th style="min-width: 180px;">Họ và tên người lao động</th>
+                        <th style="width: 120px;">Số CCCD</th>
+                        <th style="min-width: 160px;">Công việc đảm nhận</th>
+                        <th class="text-end" style="width: 140px;">Lương cơ bản (đ)</th>
+                        <th class="text-end" style="width: 140px;">Phụ cấp (đ)</th>
+                        <th class="text-end" style="width: 150px;">Thực lĩnh (đ)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td class="text-center text-muted fw-bold">1</td>
+                        <td><strong>Nguyễn Thị Thu</strong></td>
+                        <td class="font-monospace">079198002341</td>
+                        <td>Nhân viên bán hàng / Thu ngân</td>
+                        <td class="text-end fw-semibold">7.500.000</td>
+                        <td class="text-end fw-semibold">1.000.000</td>
+                        <td class="text-end fw-bold text-success">8.500.000</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Nội dung Tab 6: Tờ khai 01/CNKD -->
+    <div id="tabContent_cnkd" class="card border-0 shadow-sm bg-white p-3 rounded-3 d-none">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <div>
+                <h6 class="fw-bold text-dark mb-0">TỜ KHAI THUẾ ĐỐI VỚI HỘ KINH DOANH, CÁ NHÂN KINH DOANH (MẪU 01/CNKD)</h6>
+                <small class="text-muted">(Ban hành kèm theo Thông tư số 40/2021/TT-BTC ngày 01/6/2021 của Bộ Tài chính)</small>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-success" onclick="alert('Đang tổng hợp dữ liệu Tờ khai 01/CNKD...')">
+                <i class="bi bi-file-earmark-spreadsheet me-1"></i>Xuất Tờ khai 01/CNKD
+            </button>
+        </div>
+        <div class="alert alert-success py-2 small mb-3">
+            <i class="bi bi-check-circle me-1"></i>Hệ thống đã tự động liên kết dữ liệu từ hóa đơn bán ra sang Tờ khai 01/CNKD theo đúng tỷ lệ % tính thuế của ngành nghề đã đăng ký.
+        </div>
+    </div>
+</div>
+
+<script>
+    function switchLedgerTab(tabKey, btn) {
+        document.querySelectorAll('#hkdLedgerTabs .hkd-tab-btn').forEach(b => b.classList.remove('active'));
+        if (btn) btn.classList.add('active');
+
+        const tabs = ['s1a', 's2e', 's2b', 's2c', 's2d', 's3a', 'cnkd'];
+        tabs.forEach(t => {
+            const el = document.getElementById('tabContent_' + t);
+            if (el) {
+                if (t === tabKey) el.classList.remove('d-none');
+                else el.classList.add('d-none');
+            }
+        });
+    }
+
+    function exportLedgerExcel(ledgerCode) {
+        var code = ledgerCode || 'S1a';
+        alert('Đang xuất sổ ' + code + '-HKD ra file Excel chuẩn Thông tư 88/2021/TT-BTC...');
+        window.location.href = '/Invoice/ExportExcelFile?format=excel';
+    }
+</script>

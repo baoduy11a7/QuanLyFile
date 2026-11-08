@@ -332,6 +332,64 @@ namespace InvoiceManager.Tests
             Assert.Equal("PP3_ChiPhi", log.ToMethod);
             Assert.Contains("vượt 3 tỷ", log.Reason);
         }
+
+        [Fact]
+        public async Task GetProfileAsync_ReturnsHouseholdProfile_WithIndustriesAndTaxAccount()
+        {
+            var req = new HouseholdCreationRequest
+            {
+                TaxCode = "0319988776",
+                BusinessName = "HỘ KINH DOANH TIỆM GỐM",
+                OwnerName = "Vũ Thị Sen",
+                BusinessAddress = "12 Trần Hưng Đạo, Quận 1, TP. HCM",
+                EstimatedAnnualRevenue = 600000000m,
+                SelectedGroup = "Nhom2",
+                SelectedMethod = "PP1_TyLe",
+                SelectedIndustryCodes = new List<string> { "PP_HANGHOA", "DICHVU_XAYDUNG_KHONGBAOTHAU" }
+            };
+
+            var account = await _service.CreateHouseholdBusinessAsync(req, "user-123");
+            Assert.NotNull(account);
+
+            var profile = await _service.GetProfileAsync(account.Id);
+            Assert.NotNull(profile);
+            Assert.Equal("0319988776", profile.TaxAccount?.TaxCode);
+            Assert.Equal("HoKinhDoanh", profile.TaxAccount?.BusinessType);
+            Assert.Equal(2, profile.Industries.Count);
+        }
+
+        [Fact]
+        public async Task MultipleAccountsCreation_RetainsAllAccounts_NeverDropsPreviousAccounts()
+        {
+            var req1 = new HouseholdCreationRequest
+            {
+                TaxCode = "0311111111",
+                BusinessName = "HỘ KINH DOANH A",
+                OwnerName = "Nguyễn Văn A",
+                EstimatedAnnualRevenue = 400000000m,
+                SelectedGroup = "Nhom1",
+                SelectedMethod = "MienThue"
+            };
+
+            var req2 = new HouseholdCreationRequest
+            {
+                TaxCode = "0322222222",
+                BusinessName = "HỘ KINH DOANH B",
+                OwnerName = "Trần Thị B",
+                EstimatedAnnualRevenue = 1500000000m,
+                SelectedGroup = "Nhom2",
+                SelectedMethod = "PP2_ChiPhi"
+            };
+
+            var acc1 = await _service.CreateHouseholdBusinessAsync(req1, "admin");
+            var acc2 = await _service.CreateHouseholdBusinessAsync(req2, "admin");
+
+            // Kiểm tra cả 2 tài khoản đều lưu độc lập trong CSDL
+            var allAccounts = await _db.TaxAccounts.Where(t => t.IsActive).ToListAsync();
+            Assert.Contains(allAccounts, a => a.TaxCode == "0311111111");
+            Assert.Contains(allAccounts, a => a.TaxCode == "0322222222");
+            Assert.True(allAccounts.Count >= 2);
+        }
     }
 }
 

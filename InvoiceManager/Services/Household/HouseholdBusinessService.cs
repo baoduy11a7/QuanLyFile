@@ -111,6 +111,15 @@ namespace InvoiceManager.Services.Household
             return rec;
         }
 
+        public async Task<HouseholdBusinessProfile?> GetProfileAsync(int taxAccountId)
+        {
+            return await _db.HouseholdBusinessProfiles
+                .Include(p => p.Industries)
+                .Include(p => p.TaxAccount)
+                .AsNoTracking()
+                .FirstOrDefaultAsync(p => p.TaxAccountId == taxAccountId);
+        }
+
         public string SuggestTaxAuthorityByAddress(string address)
         {
             if (string.IsNullOrWhiteSpace(address)) return "Chi cục Thuế khu vực";

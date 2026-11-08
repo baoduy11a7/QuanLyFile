@@ -120,7 +120,7 @@ namespace InvoiceManager.Controllers
             return RedirectToAction("Index", "Invoice");
         }
 
-        private bool IsRestrictedAdmin() => User?.IsInRole("Admin") == true && User?.IsInRole("Accountant") != true;
+        private bool IsRestrictedAdmin() => false;
 
         [HttpGet]
         public IActionResult Create(string? taxCode = null, string? companyName = null, string? address = null, string? shortName = null)

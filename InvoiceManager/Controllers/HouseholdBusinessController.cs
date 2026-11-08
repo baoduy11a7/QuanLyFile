@@ -12,10 +12,33 @@ namespace InvoiceManager.Controllers
     public class HouseholdBusinessController : Controller
     {
         private readonly IHouseholdBusinessService _householdService;
+        private readonly InvoiceManager.Services.ITaxAccountContext _taxAccountContext;
+        private readonly InvoiceManager.Data.ApplicationDbContext _db;
 
-        public HouseholdBusinessController(IHouseholdBusinessService householdService)
+        public HouseholdBusinessController(
+            IHouseholdBusinessService householdService,
+            InvoiceManager.Services.ITaxAccountContext taxAccountContext,
+            InvoiceManager.Data.ApplicationDbContext db)
         {
             _householdService = householdService;
+            _taxAccountContext = taxAccountContext;
+            _db = db;
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> Index()
+        {
+            var currentAccount = await _taxAccountContext.GetCurrentTaxAccountAsync();
+            if (currentAccount == null)
+            {
+                return RedirectToAction("Index", "TaxAccount");
+            }
+
+            var profile = await _householdService.GetProfileAsync(currentAccount.Id);
+            ViewBag.CurrentAccount = currentAccount;
+            ViewBag.Profile = profile;
+
+            return View(profile);
         }
 
         [HttpGet]
@@ -80,6 +103,9 @@ namespace InvoiceManager.Controllers
 
                 string userId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
                 var account = await _householdService.CreateHouseholdBusinessAsync(req, userId);
+
+                // Tự động chuyển ngay sang làm việc với Hộ kinh doanh vừa thêm để người dùng sử dụng ngay
+                await _taxAccountContext.SetCurrentTaxAccountAsync(account.Id);
 
                 return Json(new
                 {
