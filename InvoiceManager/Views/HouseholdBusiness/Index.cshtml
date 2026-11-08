@@ -10,18 +10,24 @@
     var isNhom3 = profile?.SelectedGroup == "Nhom3";
     var isNhom4 = profile?.SelectedGroup == "Nhom4";
 
-    // Lấy hóa đơn bán ra thực tế của HKD
-    var salesInvoices = account != null ? DbContext.Invoices
-        .Where(i => i.TaxAccountId == account.Id && i.InvoiceType == "BanRa")
-        .OrderByDescending(i => i.IssueDate)
-        .Take(100)
-        .ToList() : new List<InvoiceManager.Models.Entities.Invoice>();
+    var selectedPeriod = (ViewBag.Period as string) ?? "Q4";
+    var year = (ViewBag.Year as int?) ?? 2026;
+    var periodNumber = (ViewBag.PeriodNumber as int?) ?? 4;
+    var fromDate = (ViewBag.FromDate as DateTime?) ?? new DateTime(year, 10, 1);
+    var toDate = (ViewBag.ToDate as DateTime?) ?? new DateTime(year, 12, 31, 23, 59, 59);
 
-    var purchaseInvoices = account != null ? DbContext.Invoices
-        .Where(i => i.TaxAccountId == account.Id && i.InvoiceType == "MuaVao")
-        .OrderByDescending(i => i.IssueDate)
-        .Take(100)
-        .ToList() : new List<InvoiceManager.Models.Entities.Invoice>();
+    // Lấy hóa đơn bán ra & mua vào theo đúng kỳ tính thuế đã chọn
+    var salesInvoices = (ViewBag.SalesInvoices as List<InvoiceManager.Models.Entities.Invoice>)
+        ?? (account != null ? DbContext.Invoices
+            .Where(i => i.TaxAccountId == account.Id && i.InvoiceType == "BanRa" && i.IssueDate >= fromDate && i.IssueDate <= toDate)
+            .OrderByDescending(i => i.IssueDate)
+            .ToList() : new List<InvoiceManager.Models.Entities.Invoice>());
+
+    var purchaseInvoices = (ViewBag.PurchaseInvoices as List<InvoiceManager.Models.Entities.Invoice>)
+        ?? (account != null ? DbContext.Invoices
+            .Where(i => i.TaxAccountId == account.Id && i.InvoiceType == "MuaVao" && i.IssueDate >= fromDate && i.IssueDate <= toDate)
+            .OrderByDescending(i => i.IssueDate)
+            .ToList() : new List<InvoiceManager.Models.Entities.Invoice>());
 
     decimal totalSalesAmount = salesInvoices.Sum(i => i.TotalAmount);
     decimal totalSalesBeforeTax = salesInvoices.Sum(i => i.AmountBeforeTax > 0 ? i.AmountBeforeTax : i.TotalAmount);
@@ -42,7 +48,7 @@
     decimal estimatedVat = Math.Round(totalSalesBeforeTax * (estimatedVatRate / 100m), 0);
     decimal estimatedPit = (profile?.SelectedMethod == "PP2_ChiPhi" || isNhom3 || isNhom4)
         ? Math.Round(Math.Max(0, totalSalesBeforeTax - totalPurchaseBeforeTax) * ((isNhom4 ? 20m : (isNhom3 ? 17m : 15m)) / 100m), 0)
-        : Math.Round(Math.Max(0, totalSalesBeforeTax - (profile?.DeductionThresholdAnnual ?? 500000000m)) * (estimatedPitRate / 100m), 0);
+        : Math.Round(Math.Max(0, totalSalesBeforeTax - (profile?.DeductionThresholdAnnual ?? 500000000m) / (selectedPeriod == "Year" ? 1m : 4m)) * (estimatedPitRate / 100m), 0);
 }
 
 <style>
@@ -197,12 +203,12 @@
             <div class="col-12 col-md-3">
                 <div class="input-group input-group-sm">
                     <span class="input-group-text bg-light text-muted border-end-0"><i class="bi bi-calendar3"></i></span>
-                    <select id="hkdPeriodSelect" class="form-select border-start-0 fw-semibold" onchange="onPeriodChanged()">
-                        <option value="Q1" selected>Quý 1/2026 (01/01/2026 - 31/03/2026)</option>
-                        <option value="Q2">Quý 2/2026 (01/04/2026 - 30/06/2026)</option>
-                        <option value="Q3">Quý 3/2026 (01/07/2026 - 30/09/2026)</option>
-                        <option value="Q4">Quý 4/2026 (01/10/2026 - 31/12/2026)</option>
-                        <option value="Year">Cả năm 2026 (01/01/2026 - 31/12/2026)</option>
+                    <select id="hkdPeriodSelect" class="form-select border-start-0 fw-semibold" onchange="onPeriodChanged(this.value)">
+                        <!option value="Q1" @(selectedPeriod == "Q1" ? "selected" : "")>Quý 1/@year (01/01/@year - 31/03/@year)</!option>
+                        <!option value="Q2" @(selectedPeriod == "Q2" ? "selected" : "")>Quý 2/@year (01/04/@year - 30/06/@year)</!option>
+                        <!option value="Q3" @(selectedPeriod == "Q3" ? "selected" : "")>Quý 3/@year (01/07/@year - 30/09/@year)</!option>
+                        <!option value="Q4" @(selectedPeriod == "Q4" ? "selected" : "")>Quý 4/@year (01/10/@year - 31/12/@year)</!option>
+                        <!option value="Year" @(selectedPeriod == "Year" ? "selected" : "")>Cả năm @year (01/01/@year - 31/12/@year)</!option>
                     </select>
                 </div>
             </div>
@@ -543,7 +549,7 @@
                 <tbody>
                     <tr>
                         <td class="text-center text-muted fw-bold">1</td>
-                        <td>Quý 1/2026</td>
+                        <td>@(selectedPeriod == "Year" ? $"Năm {year}" : $"Quý {periodNumber}/{year}")</td>
                         <td>Thuế Giá trị gia tăng (GTGT) hoạt động SXKD</td>
                         <td class="text-end fw-semibold text-danger">@estimatedVat.ToString("N0")</td>
                         <td class="text-end fw-semibold text-success">0</td>
@@ -552,7 +558,7 @@
                     </tr>
                     <tr>
                         <td class="text-center text-muted fw-bold">2</td>
-                        <td>Quý 1/2026</td>
+                        <td>@(selectedPeriod == "Year" ? $"Năm {year}" : $"Quý {periodNumber}/{year}")</td>
                         <td>Thuế Thu nhập cá nhân (TNCN) của Hộ kinh doanh</td>
                         <td class="text-end fw-semibold text-danger">@estimatedPit.ToString("N0")</td>
                         <td class="text-end fw-semibold text-success">0</td>
@@ -615,10 +621,10 @@
                 <small class="text-muted">(Ban hành kèm theo Thông tư số 40/2021/TT-BTC & Thông tư số 152/2025/TT-BTC của Bộ Tài chính)</small>
             </div>
             <div class="d-flex gap-2">
-                <a href="/HouseholdBusiness/ExportDeclarationXml?formCode=01/CNKD&periodType=Quarter&periodNumber=1&year=2026" class="btn btn-sm btn-outline-danger fw-semibold" onclick="showHkdToast('Đang tạo và tải về tệp XML nộp CQT...', 'info')">
+                <a href="/HouseholdBusiness/ExportDeclarationXml?formCode=01/CNKD&periodType=@(selectedPeriod == "Year" ? "Year" : "Quarter")&periodNumber=@periodNumber&year=@year" class="btn btn-sm btn-outline-danger fw-semibold" onclick="showHkdToast('Đang tạo và tải về tệp XML nộp CQT...', 'info')">
                     <i class="bi bi-file-earmark-code me-1"></i>Xuất XML nộp thuế điện tử
                 </a>
-                <a href="/HouseholdBusiness/ExportDeclarationExcel?formCode=01/CNKD&periodType=Quarter&periodNumber=1&year=2026" class="btn btn-sm btn-outline-success fw-semibold" onclick="showHkdToast('Đang tạo và tải về tệp Excel Tờ khai 01/CNKD...', 'info')">
+                <a href="/HouseholdBusiness/ExportDeclarationExcel?formCode=01/CNKD&periodType=@(selectedPeriod == "Year" ? "Year" : "Quarter")&periodNumber=@periodNumber&year=@year" class="btn btn-sm btn-outline-success fw-semibold" onclick="showHkdToast('Đang tạo và tải về tệp Excel Tờ khai 01/CNKD...', 'info')">
                     <i class="bi bi-file-earmark-excel me-1"></i>Xuất Excel Tờ khai & Bảng kê
                 </a>
                 <button type="button" class="btn btn-sm btn-primary fw-semibold" onclick="submitCnkdElectronic()">
@@ -634,7 +640,7 @@
                 <div class="col-md-4">Người nộp thuế: <strong>@(account?.CompanyName ?? "---")</strong></div>
                 <div class="col-md-4">Mã số thuế: <strong class="font-monospace">@(account?.TaxCode ?? "---")</strong></div>
                 <div class="col-md-4">Cơ quan thuế quản lý: <strong>@(profile?.TaxAuthority ?? "Chi cục Thuế quản lý")</strong></div>
-                <div class="col-md-4">Kỳ tính thuế: <strong>Quý 1 năm 2026</strong></div>
+                <div class="col-md-4">Kỳ tính thuế: <strong>@(selectedPeriod == "Year" ? $"Năm {year}" : $"Quý {periodNumber} năm {year}")</strong></div>
                 <div class="col-md-4">Lần nộp: <strong>Chính thức (Lần đầu)</strong></div>
                 <div class="col-md-4">Phương pháp: <strong>@(profile?.SelectedMethod ?? "PP1_TyLe")</strong></div>
             </div>
@@ -848,8 +854,10 @@
     // Xuất Excel thật bằng ClosedXML trực tiếp, KHÔNG BAO GIỜ ALERT
     function exportLedgerExcel(ledgerCode) {
         const code = ledgerCode || currentActiveLedgerCode || 'S1a';
-        showHkdToast('Đang tạo và tải về tệp Excel sổ ' + code + '-HKD...', 'info');
-        window.location.href = `/HouseholdBusiness/ExportLedgerExcel?ledgerCode=${encodeURIComponent(code)}`;
+        const fromStr = '@fromDate.ToString("yyyy-MM-dd")';
+        const toStr = '@toDate.ToString("yyyy-MM-dd")';
+        showHkdToast('Đang tạo và tải về tệp Excel sổ ' + code + '-HKD kỳ @selectedPeriod...', 'info');
+        window.location.href = `/HouseholdBusiness/ExportLedgerExcel?ledgerCode=${encodeURIComponent(code)}&fromDate=${fromStr}&toDate=${toStr}`;
     }
 
     // Mở Modal Thiết lập nhóm HKD (cho chính Hộ kinh doanh đang làm việc)
@@ -1003,13 +1011,15 @@
         });
     }
 
-    function onPeriodChanged() {
-        const p = document.getElementById('hkdPeriodSelect')?.value;
-        showHkdToast('Đã chuyển lọc sang kỳ ' + p + '/2026', 'info');
+    function onPeriodChanged(val) {
+        const p = val || document.getElementById('hkdPeriodSelect')?.value || 'Q4';
+        showHkdToast('Đang cập nhật số liệu cho kỳ ' + p + '/@year...', 'info');
+        window.location.href = `/HouseholdBusiness?period=${encodeURIComponent(p)}&year=@year`;
     }
 
     function refreshHkdData() {
-        showHkdToast('Đang làm mới số liệu hóa đơn & sổ sách...', 'info');
-        setTimeout(() => window.location.reload(), 400);
+        const p = document.getElementById('hkdPeriodSelect')?.value || '@selectedPeriod';
+        showHkdToast('Đang làm mới số liệu kỳ ' + p + '...', 'info');
+        window.location.href = `/HouseholdBusiness?period=${encodeURIComponent(p)}&year=@year`;
     }
 </script>

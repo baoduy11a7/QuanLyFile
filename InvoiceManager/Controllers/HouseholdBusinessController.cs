@@ -53,7 +53,7 @@ namespace InvoiceManager.Controllers
         }
 
         [HttpGet]
-        public async Task<IActionResult> Index()
+        public async Task<IActionResult> Index(string period = null, int year = 2026)
         {
             var currentAccount = await _taxAccountContext.GetCurrentTaxAccountAsync();
             if (currentAccount == null)
@@ -67,8 +67,84 @@ namespace InvoiceManager.Controllers
                 .Include(p => p.RevenueChannels)
                 .FirstOrDefaultAsync(p => p.TaxAccountId == currentAccount.Id);
 
+            // Tự động xác định Quý mặc định nếu người dùng chưa chọn
+            if (string.IsNullOrWhiteSpace(period))
+            {
+                var latestInvoice = await _db.Invoices
+                    .Where(i => i.TaxAccountId == currentAccount.Id)
+                    .OrderByDescending(i => i.IssueDate)
+                    .FirstOrDefaultAsync();
+
+                if (latestInvoice != null && latestInvoice.IssueDate.Year == year)
+                {
+                    int q = (latestInvoice.IssueDate.Month - 1) / 3 + 1;
+                    period = $"Q{q}";
+                }
+                else
+                {
+                    int q = (DateTime.Now.Month - 1) / 3 + 1;
+                    period = $"Q{q}";
+                }
+            }
+
+            DateTime fromDate;
+            DateTime toDate;
+            int periodNumber = 1;
+
+            switch (period.ToUpperInvariant())
+            {
+                case "Q1":
+                    periodNumber = 1;
+                    fromDate = new DateTime(year, 1, 1);
+                    toDate = new DateTime(year, 3, 31, 23, 59, 59);
+                    break;
+                case "Q2":
+                    periodNumber = 2;
+                    fromDate = new DateTime(year, 4, 1);
+                    toDate = new DateTime(year, 6, 30, 23, 59, 59);
+                    break;
+                case "Q3":
+                    periodNumber = 3;
+                    fromDate = new DateTime(year, 7, 1);
+                    toDate = new DateTime(year, 9, 30, 23, 59, 59);
+                    break;
+                case "Q4":
+                    periodNumber = 4;
+                    fromDate = new DateTime(year, 10, 1);
+                    toDate = new DateTime(year, 12, 31, 23, 59, 59);
+                    break;
+                case "YEAR":
+                    periodNumber = 1;
+                    fromDate = new DateTime(year, 1, 1);
+                    toDate = new DateTime(year, 12, 31, 23, 59, 59);
+                    break;
+                default:
+                    period = "Q4";
+                    periodNumber = 4;
+                    fromDate = new DateTime(year, 10, 1);
+                    toDate = new DateTime(year, 12, 31, 23, 59, 59);
+                    break;
+            }
+
+            var salesInvoices = await _db.Invoices
+                .Where(i => i.TaxAccountId == currentAccount.Id && i.InvoiceType == "BanRa" && i.IssueDate >= fromDate && i.IssueDate <= toDate)
+                .OrderByDescending(i => i.IssueDate)
+                .ToListAsync();
+
+            var purchaseInvoices = await _db.Invoices
+                .Where(i => i.TaxAccountId == currentAccount.Id && i.InvoiceType == "MuaVao" && i.IssueDate >= fromDate && i.IssueDate <= toDate)
+                .OrderByDescending(i => i.IssueDate)
+                .ToListAsync();
+
             ViewBag.CurrentAccount = currentAccount;
             ViewBag.Profile = profile;
+            ViewBag.Period = period;
+            ViewBag.Year = year;
+            ViewBag.PeriodNumber = periodNumber;
+            ViewBag.FromDate = fromDate;
+            ViewBag.ToDate = toDate;
+            ViewBag.SalesInvoices = salesInvoices;
+            ViewBag.PurchaseInvoices = purchaseInvoices;
 
             return View(profile);
         }
@@ -200,15 +276,17 @@ namespace InvoiceManager.Controllers
                 .FirstOrDefaultAsync(p => p.TaxAccountId == currentAccount.Id);
 
             var from = fromDate ?? new DateTime(DateTime.Now.Year, 1, 1);
-            var to = toDate ?? DateTime.Now;
+            var to = toDate ?? new DateTime(DateTime.Now.Year, 12, 31, 23, 59, 59);
 
-            // Lấy giao dịch
-            var revs = await _db.HouseholdRevenueEntries.Where(r => r.HouseholdProfileId == (profile != null ? profile.Id : 0)).ToListAsync();
-            // Nếu chưa có trong bảng HouseholdRevenueEntries, tự động đổ từ hóa đơn bán ra
+            // Lấy giao dịch theo đúng khoảng thời gian
+            var revs = await _db.HouseholdRevenueEntries
+                .Where(r => r.HouseholdProfileId == (profile != null ? profile.Id : 0) && r.TransactionDate >= from && r.TransactionDate <= to)
+                .ToListAsync();
+            // Nếu chưa có trong bảng HouseholdRevenueEntries, tự động đổ từ hóa đơn bán ra trong khoảng thời gian
             if (!revs.Any())
             {
                 var salesInvoices = await _db.Invoices
-                    .Where(i => i.TaxAccountId == currentAccount.Id && i.InvoiceType == "BanRa")
+                    .Where(i => i.TaxAccountId == currentAccount.Id && i.InvoiceType == "BanRa" && i.IssueDate >= from && i.IssueDate <= to)
                     .OrderBy(i => i.IssueDate)
                     .ToListAsync();
 
@@ -341,12 +419,23 @@ namespace InvoiceManager.Controllers
                 .Include(p => p.Industries)
                 .FirstOrDefaultAsync(p => p.TaxAccountId == currentAccount.Id);
 
-            DateTime fromDate = periodType == "Quarter"
-                ? new DateTime(year, (periodNumber - 1) * 3 + 1, 1)
-                : new DateTime(year, periodNumber, 1);
-            DateTime toDate = periodType == "Quarter"
-                ? fromDate.AddMonths(3).AddDays(-1)
-                : fromDate.AddMonths(1).AddDays(-1);
+            DateTime fromDate;
+            DateTime toDate;
+            if (string.Equals(periodType, "Year", StringComparison.OrdinalIgnoreCase))
+            {
+                fromDate = new DateTime(year, 1, 1);
+                toDate = new DateTime(year, 12, 31, 23, 59, 59);
+            }
+            else if (string.Equals(periodType, "Quarter", StringComparison.OrdinalIgnoreCase))
+            {
+                fromDate = new DateTime(year, (periodNumber - 1) * 3 + 1, 1);
+                toDate = fromDate.AddMonths(3).AddDays(-1).AddHours(23).AddMinutes(59).AddSeconds(59);
+            }
+            else
+            {
+                fromDate = new DateTime(year, periodNumber, 1);
+                toDate = fromDate.AddMonths(1).AddDays(-1).AddHours(23).AddMinutes(59).AddSeconds(59);
+            }
 
             var revs = await _db.HouseholdRevenueEntries
                 .Where(r => r.HouseholdProfileId == (profile != null ? profile.Id : 0) && r.TransactionDate >= fromDate && r.TransactionDate <= toDate)
@@ -397,7 +486,8 @@ namespace InvoiceManager.Controllers
             ws.Range("A4:F4").Merge().Style.Font.SetBold(true).Font.SetFontSize(13).Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center);
             ws.Cell("A5").Value = "(Ban hành kèm theo Thông tư số 40/2021/TT-BTC & Thông tư số 152/2025/TT-BTC của Bộ Tài chính)";
             ws.Range("A5:F5").Merge().Style.Font.SetItalic(true).Font.SetFontSize(9.5).Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center);
-            ws.Cell("A6").Value = $"Kỳ kê khai: Quý {periodNumber} năm {year}";
+            string kyLabel = string.Equals(periodType, "Year", StringComparison.OrdinalIgnoreCase) ? $"Năm {year}" : $"Quý {periodNumber} năm {year}";
+            ws.Cell("A6").Value = $"Kỳ kê khai: {kyLabel}";
             ws.Range("A6:F6").Merge().Style.Font.SetBold(true).Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center);
 
             // Bảng tổng hợp nghĩa vụ thuế
@@ -458,12 +548,23 @@ namespace InvoiceManager.Controllers
                 .Include(p => p.Industries)
                 .FirstOrDefaultAsync(p => p.TaxAccountId == currentAccount.Id);
 
-            DateTime fromDate = periodType == "Quarter"
-                ? new DateTime(year, (periodNumber - 1) * 3 + 1, 1)
-                : new DateTime(year, periodNumber, 1);
-            DateTime toDate = periodType == "Quarter"
-                ? fromDate.AddMonths(3).AddDays(-1)
-                : fromDate.AddMonths(1).AddDays(-1);
+            DateTime fromDate;
+            DateTime toDate;
+            if (string.Equals(periodType, "Year", StringComparison.OrdinalIgnoreCase))
+            {
+                fromDate = new DateTime(year, 1, 1);
+                toDate = new DateTime(year, 12, 31, 23, 59, 59);
+            }
+            else if (string.Equals(periodType, "Quarter", StringComparison.OrdinalIgnoreCase))
+            {
+                fromDate = new DateTime(year, (periodNumber - 1) * 3 + 1, 1);
+                toDate = fromDate.AddMonths(3).AddDays(-1).AddHours(23).AddMinutes(59).AddSeconds(59);
+            }
+            else
+            {
+                fromDate = new DateTime(year, periodNumber, 1);
+                toDate = fromDate.AddMonths(1).AddDays(-1).AddHours(23).AddMinutes(59).AddSeconds(59);
+            }
 
             var revs = await _db.HouseholdRevenueEntries
                 .Where(r => r.HouseholdProfileId == (profile != null ? profile.Id : 0) && r.TransactionDate >= fromDate && r.TransactionDate <= toDate)
