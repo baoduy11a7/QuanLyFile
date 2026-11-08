@@ -10,7 +10,8 @@ namespace InvoiceManager.Services.Household.Engines
         HouseholdClassificationResult ClassifyHousehold(
             HouseholdBusinessProfile profile,
             IEnumerable<HouseholdRevenueEntry> allLocationsRevenue,
-            DateTime currentTaxYearDate);
+            DateTime currentTaxYearDate,
+            string periodType = "Year");
     }
 
     public class HouseholdClassificationResult
@@ -37,7 +38,8 @@ namespace InvoiceManager.Services.Household.Engines
         public HouseholdClassificationResult ClassifyHousehold(
             HouseholdBusinessProfile profile,
             IEnumerable<HouseholdRevenueEntry> allLocationsRevenue,
-            DateTime currentTaxYearDate)
+            DateTime currentTaxYearDate,
+            string periodType = "Year")
         {
             var result = new HouseholdClassificationResult();
 
@@ -61,6 +63,7 @@ namespace InvoiceManager.Services.Household.Engines
                 adjustedThreshold = Math.Round(baseThreshold * activeMonths / 12m, 0);
                 result.SpecialObligations.Add($"Hộ mới kinh doanh từ tháng {profile.BusinessStartDate.Value.Month}/{profile.BusinessStartDate.Value.Year}: Ngưỡng miễn thuế phân bổ cho {activeMonths} tháng là {adjustedThreshold:N0} đ.");
             }
+
             result.AdjustedExemptionThreshold = adjustedThreshold;
 
             // Xử lý hộ ngừng kinh doanh

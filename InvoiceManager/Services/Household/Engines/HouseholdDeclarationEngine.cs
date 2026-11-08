@@ -100,7 +100,7 @@ namespace InvoiceManager.Services.Household.Engines
             };
 
             // Xác định phân loại và điều kiện miễn thuế
-            var classification = _classificationEngine.ClassifyHousehold(profile!, revenues, new DateTime(year, 1, 1));
+            var classification = _classificationEngine.ClassifyHousehold(profile!, revenues, new DateTime(year, 1, 1), periodType);
             bool isExempt = classification.IsExempt;
 
             // 1. Tính thuế GTGT
@@ -122,7 +122,8 @@ namespace InvoiceManager.Services.Household.Engines
             }
             else
             {
-                pitResult = _pitEngine.CalculatePitByRevenueMethod(revenues, industryPitRates, profile?.DeductionThresholdAnnual ?? 500000000m, 0m, isExempt);
+                decimal periodDeduction = (profile?.DeductionThresholdAnnual ?? 500000000m) / (string.Equals(periodType, "Year", StringComparison.OrdinalIgnoreCase) ? 1m : 4m);
+                pitResult = _pitEngine.CalculatePitByRevenueMethod(revenues, industryPitRates, periodDeduction, 0m, isExempt);
             }
 
             model.TotalPitPayable = pitResult.TotalPitPayable;

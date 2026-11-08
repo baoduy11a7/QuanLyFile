@@ -66,6 +66,19 @@ namespace InvoiceManager.Services.Household.Engines
                 result.TotalWithheldPit = 0;
                 result.RemainingPitToPay = 0;
                 result.ExemptionDeductionUsed = Math.Min(taxableTotal, annualExemptionThreshold);
+                foreach (var grp in entries.GroupBy(e => e.IndustryCode ?? "HOATDONGKHAC"))
+                {
+                    decimal rate = industryPitRates != null && industryPitRates.TryGetValue(grp.Key, out decimal r) ? r : (grp.FirstOrDefault()?.PitRate ?? 0);
+                    result.IndustryBreakdowns.Add(new HouseholdIndustryTaxBreakdown
+                    {
+                        IndustryCode = grp.Key,
+                        GrossRevenue = grp.Sum(e => e.GrossRevenue),
+                        TaxableRevenue = grp.Sum(e => e.TaxableRevenue),
+                        PitRate = rate,
+                        PitAmount = 0m,
+                        WithheldPit = 0m
+                    });
+                }
                 return result;
             }
 

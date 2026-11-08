@@ -50,16 +50,6 @@ namespace InvoiceManager.Services.Household.Engines
         {
             var result = new HouseholdVatCalculationResult();
 
-            if (isExempt)
-            {
-                result.TotalGrossRevenue = entries.Sum(e => e.GrossRevenue);
-                result.TotalTaxableRevenue = 0;
-                result.TotalVatPayable = 0;
-                result.TotalWithheldVat = 0;
-                result.RemainingVatToPay = 0;
-                return result;
-            }
-
             // Nhóm theo ngành nghề
             var grouped = entries.GroupBy(e => e.IndustryCode ?? "HOATDONGKHAC");
 
@@ -71,7 +61,6 @@ namespace InvoiceManager.Services.Household.Engines
             foreach (var grp in grouped)
             {
                 string indCode = grp.Key;
-                // Nếu giao dịch đã có cờ IsFromInvoice thì kiểm tra đối soát, ở đây tính theo TaxableRevenue
                 decimal grpGross = grp.Sum(e => e.GrossRevenue);
                 decimal grpTaxable = grp.Sum(e => e.TaxableRevenue);
 
@@ -82,12 +71,11 @@ namespace InvoiceManager.Services.Household.Engines
                 }
                 else
                 {
-                    // Lấy rate từ bản ghi đầu tiên nếu không có dictionary
                     rate = grp.FirstOrDefault()?.VatRate ?? 0;
                 }
 
-                // Thuế GTGT = Doanh thu tính thuế * Tỷ lệ % GTGT
-                decimal vat = Math.Round(grpTaxable * (rate / 100m), 0, MidpointRounding.AwayFromZero);
+                // Thuế GTGT = Doanh thu tính thuế * Tỷ lệ % GTGT (nếu miễn thuế thì số thuế bằng 0)
+                decimal vat = isExempt ? 0m : Math.Round(grpTaxable * (rate / 100m), 0, MidpointRounding.AwayFromZero);
                 decimal withheld = grp.Where(e => e.IsThirdPartyWithheld).Sum(e => e.WithheldVatAmount);
 
                 totalGross += grpGross;
