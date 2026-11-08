@@ -977,6 +977,10 @@
 
     let isEinvVerifiedDN = false;
     let isEinvVerifiedHKD = false;
+    let isVerifyingDN = false;
+    let isVerifyingHKD = false;
+    let autoVerifyTimerDN = null;
+    let autoVerifyTimerHKD = null;
 
     function resetVerifyStatus(type) {
         const isDn = type === 'dn';
@@ -1054,6 +1058,12 @@
                         codeInput.value = '';
                     }
                 }
+
+                // Nếu người dùng đã nhập mật khẩu trước đó, tự động xác thực ngầm ngay!
+                const pass = (type === 'dn' ? document.getElementById('addCompEinvPass') : document.getElementById('hkdEinvPass'))?.value;
+                if (pass && pass.trim().length >= 4) {
+                    triggerAutoVerify(type);
+                }
             } else {
                 if (container) {
                     container.innerHTML = '<span class="text-danger small" style="font-size:0.68rem;">Lỗi tải</span>';
@@ -1066,8 +1076,30 @@
         }
     }
 
-    async function verifyGovLogin(type) {
+    function triggerAutoVerify(type) {
         const isDn = type === 'dn';
+        if (isDn && (isVerifyingDN || isEinvVerifiedDN)) return;
+        if (!isDn && (isVerifyingHKD || isEinvVerifiedHKD)) return;
+
+        const taxCode = (isDn ? document.getElementById('addCompTaxCode')?.value : document.getElementById('hkdTaxCode')?.value || '').trim();
+        const pass = (isDn ? document.getElementById('addCompEinvPass')?.value : document.getElementById('hkdEinvPass')?.value || '').trim();
+        const captchaCode = (isDn ? document.getElementById('addCompEinvCaptchaCode')?.value : document.getElementById('hkdEinvCaptchaCode')?.value || '').trim();
+
+        if (!taxCode || !pass) return;
+
+        // Nếu chưa có captcha code, gọi load captcha trước (load xong sẽ tự động kích hoạt)
+        if (!captchaCode) {
+            loadEinvCaptcha(type);
+            return;
+        }
+
+        verifyGovLogin(type, true);
+    }
+
+    async function verifyGovLogin(type, isBackground = false) {
+        const isDn = type === 'dn';
+        if (isDn) isVerifyingDN = true; else isVerifyingHKD = true;
+
         const taxCode = (isDn ? document.getElementById('addCompTaxCode')?.value : document.getElementById('hkdTaxCode')?.value || '').trim();
         let username = (isDn ? document.getElementById('addCompEinvUser')?.value : document.getElementById('hkdEinvUser')?.value || '').trim();
         const password = isDn ? document.getElementById('addCompEinvPass')?.value : document.getElementById('hkdEinvPass')?.value || '';
@@ -1081,21 +1113,15 @@
         const icon = document.getElementById(isDn ? 'iconVerifyEinvDN' : 'iconVerifyEinvHKD');
         const textSpan = document.getElementById(isDn ? 'textVerifyEinvDN' : 'textVerifyEinvHKD');
 
-        if (!taxCode) {
-            if (alertBox) {
-                alertBox.className = 'alert alert-danger py-2 px-3 small mt-2 mb-0 rounded-3';
-                alertBox.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i>Vui lòng nhập Mã số thuế trước khi xác thực tài khoản Cổng Thuế.';
+        if (!taxCode || !password) {
+            if (!isBackground) {
+                if (alertBox) {
+                    alertBox.className = 'alert alert-danger py-2 px-3 small mt-2 mb-0 rounded-3';
+                    alertBox.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i>Vui lòng nhập Mã số thuế và Mật khẩu Cổng Thuế.';
+                }
             }
-            return;
-        }
-
-        if (!password) {
-            if (alertBox) {
-                alertBox.className = 'alert alert-danger py-2 px-3 small mt-2 mb-0 rounded-3';
-                alertBox.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i>Vui lòng nhập Mật khẩu tài khoản Cổng Thuế (hoadondientu.gdt.gov.vn).';
-            }
-            (isDn ? document.getElementById('addCompEinvPass') : document.getElementById('hkdEinvPass'))?.focus();
-            return;
+            if (isDn) isVerifyingDN = false; else isVerifyingHKD = false;
+            return false;
         }
 
         if (!username) username = taxCode;
@@ -1103,10 +1129,14 @@
         if (btn) btn.disabled = true;
         spinner?.classList.remove('d-none');
         icon?.classList.add('d-none');
-        if (textSpan) textSpan.textContent = 'Đang đăng nhập Cổng Thuế...';
+        if (textSpan) textSpan.textContent = 'Đang tự động xác thực ngầm...';
+        if (badge) {
+            badge.className = 'badge bg-info-subtle text-info border border-info-subtle py-1 px-2';
+            badge.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status"></span> Đang xác thực ngầm...';
+        }
         if (alertBox) {
             alertBox.className = 'alert alert-info py-2 px-3 small mt-2 mb-0 rounded-3';
-            alertBox.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status"></span>Đang kết nối và đăng nhập Cổng Tổng cục Thuế (hoadondientu.gdt.gov.vn)...';
+            alertBox.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status"></span>Đang tự động xác thực ngầm với Cổng Tổng cục Thuế (hoadondientu.gdt.gov.vn)...';
         }
 
         try {
@@ -1132,40 +1162,42 @@
 
                 if (badge) {
                     badge.className = 'badge bg-success text-white py-1 px-2';
-                    badge.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i> Đã kết nối & Đăng nhập thành công';
+                    badge.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i> Đã tự động xác thực ngầm thành công';
                 }
 
                 if (alertBox) {
                     alertBox.className = 'alert alert-success py-2 px-3 small mt-2 mb-0 rounded-3';
-                    alertBox.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i><strong>Đăng nhập Cổng Thuế thành công!</strong> Tài khoản đã được xác thực hợp lệ và sẵn sàng tự động đồng bộ hóa đơn.';
+                    alertBox.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i><strong>Tự động xác thực ngầm Cổng Thuế thành công!</strong> Tài khoản đã hợp lệ và sẵn sàng tự động đồng bộ hóa đơn.';
                 }
 
                 if (btn) {
                     btn.className = 'btn btn-success btn-sm fw-bold px-3 py-1 shadow-sm';
                 }
-                if (textSpan) textSpan.textContent = 'Đã kết nối thành công ✓';
+                if (textSpan) textSpan.textContent = 'Đã xác thực thành công ✓';
 
                 const sumEinv = document.getElementById('sumEinvStatus');
                 if (sumEinv) {
-                    sumEinv.innerHTML = '<span class="badge bg-success text-white"><i class="bi bi-check-circle-fill me-1"></i>Đã kết nối Cổng Thuế thành công</span>';
+                    sumEinv.innerHTML = '<span class="badge bg-success text-white py-1 px-2"><i class="bi bi-check-circle-fill me-1"></i>Đã tự động xác thực ngầm thành công</span>';
                 }
+                return true;
             } else {
                 if (isDn) isEinvVerifiedDN = false; else isEinvVerifiedHKD = false;
 
                 if (badge) {
                     badge.className = 'badge bg-danger-subtle text-danger border border-danger-subtle py-1 px-2';
-                    badge.innerHTML = '<i class="bi bi-x-circle-fill me-1"></i> Đăng nhập thất bại';
+                    badge.innerHTML = '<i class="bi bi-x-circle-fill me-1"></i> Xác thực thất bại';
                 }
 
                 if (alertBox) {
                     alertBox.className = 'alert alert-danger py-2 px-3 small mt-2 mb-0 rounded-3';
-                    alertBox.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-1"></i><strong>Đăng nhập thất bại:</strong> ${data.message || 'Mật khẩu hoặc thông tin xác thực không đúng'}. Vui lòng thử lại.`;
+                    alertBox.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-1"></i><strong>Đăng nhập Cổng Thuế thất bại:</strong> ${data.message || 'Mật khẩu hoặc thông tin xác thực không đúng'}. Vui lòng thử lại.`;
                 }
 
-                if (textSpan) textSpan.textContent = 'Đăng nhập & Xác thực lại';
+                if (textSpan) textSpan.textContent = 'Thử xác thực lại';
                 if (btn) btn.className = 'btn btn-primary btn-sm fw-bold px-3 py-1 shadow-sm';
 
                 loadEinvCaptcha(type);
+                return false;
             }
         } catch (err) {
             if (alertBox) {
@@ -1173,7 +1205,9 @@
                 alertBox.innerHTML = '<i class="bi bi-wifi-off me-1"></i>Lỗi kết nối máy chủ: ' + err.message;
             }
             if (textSpan) textSpan.textContent = 'Thử lại kết nối';
+            return false;
         } finally {
+            if (isDn) isVerifyingDN = false; else isVerifyingHKD = false;
             if (btn) btn.disabled = false;
             spinner?.classList.add('d-none');
             icon?.classList.remove('d-none');
@@ -1533,21 +1567,41 @@
     // 9. Submit Lưu Hộ kinh doanh
     async function submitModalAddHouseholdBusiness() {
         const alertBox = document.getElementById('addCompAlertBox');
+        const tCode = document.getElementById('hkdTaxCode')?.value.trim();
+        const einvPass = document.getElementById('hkdEinvPass')?.value || '';
 
-        // BẮT BUỘC: Đã kết nối và đăng nhập thành công Cổng Tổng cục Thuế
+        // TỰ ĐỘNG XÁC THỰC NGẦM NẾU CHƯA XÁC THỰC
         if (!isEinvVerifiedHKD) {
-            if (alertBox) {
-                alertBox.className = 'alert alert-danger py-2 px-3 small mb-3';
-                alertBox.innerHTML = '<i class="bi bi-shield-lock-fill me-1"></i><strong>Yêu cầu bắt buộc:</strong> Bạn phải kết nối và đăng nhập thành công tài khoản Hóa đơn điện tử Cổng Thuế (hoadondientu.gdt.gov.vn) thì mới có thể thêm Hộ kinh doanh để đảm bảo đồng bộ hóa đơn.';
+            if (!einvPass) {
+                if (alertBox) {
+                    alertBox.className = 'alert alert-danger py-2 px-3 small mb-3';
+                    alertBox.innerHTML = '<i class="bi bi-shield-lock-fill me-1"></i><strong>Yêu cầu bắt buộc:</strong> Vui lòng nhập Mật khẩu Cổng Thuế để hệ thống tự động xác thực ngầm.';
+                }
+                goToHkdStep(2);
+                document.getElementById('hkdEinvPass')?.focus();
+                return;
             }
-            goToHkdStep(2);
-            document.getElementById('hkdEinvPass')?.focus();
-            return;
+
+            const btnSave = document.getElementById('btnSubmitAddHkd');
+            if (btnSave) {
+                btnSave.disabled = true;
+                btnSave.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status"></span> Đang tự động xác thực ngầm Cổng Thuế...';
+            }
+
+            const ok = await verifyGovLogin('hkd', false);
+            if (btnSave) {
+                btnSave.disabled = false;
+                btnSave.innerHTML = '<i class="bi bi-check2-circle me-1"></i> Lưu Hộ kinh doanh';
+            }
+
+            if (!ok) {
+                goToHkdStep(2);
+                return;
+            }
         }
 
         const bName = document.getElementById('hkdBusinessName')?.value.trim();
         const oName = document.getElementById('hkdOwnerName')?.value.trim();
-        const tCode = document.getElementById('hkdTaxCode')?.value.trim();
         const sName = document.getElementById('hkdShortName')?.value.trim();
         const phone = document.getElementById('hkdPhoneNumber')?.value.trim();
         const email = document.getElementById('hkdEmail')?.value.trim();
@@ -1559,7 +1613,6 @@
         const hasOther = document.getElementById('hkdHasOtherTaxes')?.checked || false;
 
         const einvUser = document.getElementById('hkdEinvUser')?.value.trim() || tCode;
-        const einvPass = document.getElementById('hkdEinvPass')?.value || '';
 
         const selectedIndCodes = [];
         document.querySelectorAll('#industryChipsContainer input[type="checkbox"]:checked').forEach(c => {
@@ -1633,18 +1686,33 @@
     async function submitModalAddCompanyDN(e) {
         e.preventDefault();
         const alertBox = document.getElementById('addCompAlertBox');
+        const taxCode = document.getElementById('addCompTaxCode')?.value.trim() || '';
+        const einvPass = document.getElementById('addCompEinvPass')?.value || '';
 
-        // BẮT BUỘC: Đã kết nối và đăng nhập thành công Cổng Tổng cục Thuế
+        // TỰ ĐỘNG XÁC THỰC NGẦM NẾU CHƯA XÁC THỰC
         if (!isEinvVerifiedDN) {
-            if (alertBox) {
-                alertBox.className = 'alert alert-danger py-2 px-3 small mb-3';
-                alertBox.innerHTML = '<i class="bi bi-shield-lock-fill me-1"></i><strong>Yêu cầu bắt buộc:</strong> Bạn phải bấm <strong>"Đăng nhập & Xác thực Cổng Thuế"</strong> và kết nối thành công tài khoản Thuế (hoadondientu.gdt.gov.vn) thì mới có thể thêm công ty để đảm bảo đồng bộ hóa đơn.';
+            if (!einvPass) {
+                if (alertBox) {
+                    alertBox.className = 'alert alert-danger py-2 px-3 small mb-3';
+                    alertBox.innerHTML = '<i class="bi bi-shield-lock-fill me-1"></i><strong>Yêu cầu bắt buộc:</strong> Vui lòng nhập Mật khẩu Cổng Thuế (hoadondientu.gdt.gov.vn) để hệ thống tự động xác thực ngầm.';
+                }
+                document.getElementById('addCompEinvPass')?.focus();
+                return;
             }
-            document.getElementById('addCompEinvPass')?.focus();
-            return;
+
+            const btnSubmit = document.getElementById('btnSubmitAddCompanyDN');
+            btnSubmit.disabled = true;
+            btnSubmit.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status"></span> Đang tự động xác thực ngầm Cổng Thuế...';
+
+            const ok = await verifyGovLogin('dn', false);
+            btnSubmit.disabled = false;
+            btnSubmit.innerHTML = '<span>Lưu công ty</span>';
+
+            if (!ok) {
+                return;
+            }
         }
 
-        const taxCode = document.getElementById('addCompTaxCode')?.value.trim() || '';
         let shortName = document.getElementById('addCompShortName')?.value.trim() || '';
         let companyName = document.getElementById('addCompCompanyName')?.value.trim() || '';
         const accountantName = document.getElementById('addCompAccountant')?.value.trim() || '';
@@ -1652,7 +1720,6 @@
         const address = document.getElementById('addCompAddress')?.value.trim() || '';
 
         const einvUser = document.getElementById('addCompEinvUser')?.value.trim() || taxCode;
-        const einvPass = document.getElementById('addCompEinvPass')?.value || '';
         const etaxUser = document.getElementById('addCompEtaxUser')?.value.trim() || '';
         const etaxPass = document.getElementById('addCompEtaxPass')?.value || '';
 
@@ -1776,6 +1843,33 @@
             if (einvUser) einvUser.value = val;
             isEinvVerifiedHKD = false;
             resetVerifyStatus('hkd');
+        });
+
+        // TỰ ĐỘNG XÁC THỰC NGẦM KHI NHẬP MẬT KHẨU
+        document.getElementById('addCompEinvPass')?.addEventListener('input', function() {
+            isEinvVerifiedDN = false;
+            clearTimeout(autoVerifyTimerDN);
+            if (this.value.trim().length >= 4) {
+                autoVerifyTimerDN = setTimeout(() => triggerAutoVerify('dn'), 800);
+            }
+        });
+        document.getElementById('addCompEinvPass')?.addEventListener('blur', function() {
+            if (this.value.trim().length >= 4 && !isEinvVerifiedDN) {
+                triggerAutoVerify('dn');
+            }
+        });
+
+        document.getElementById('hkdEinvPass')?.addEventListener('input', function() {
+            isEinvVerifiedHKD = false;
+            clearTimeout(autoVerifyTimerHKD);
+            if (this.value.trim().length >= 4) {
+                autoVerifyTimerHKD = setTimeout(() => triggerAutoVerify('hkd'), 800);
+            }
+        });
+        document.getElementById('hkdEinvPass')?.addEventListener('blur', function() {
+            if (this.value.trim().length >= 4 && !isEinvVerifiedHKD) {
+                triggerAutoVerify('hkd');
+            }
         });
     });
 </script>
