@@ -14,82 +14,127 @@
     {
         hasOriginalPdf = true;
     }
+
+    var xmlOriginalFile = validFiles.FirstOrDefault(f => string.Equals(f.FileExtension, ".xml", StringComparison.OrdinalIgnoreCase));
+    bool hasOriginalXml = xmlOriginalFile != null && System.IO.File.Exists(xmlOriginalFile.FilePath);
+    if (!hasOriginalXml && !string.IsNullOrEmpty(Model.RawXmlPath) && System.IO.File.Exists(Model.RawXmlPath))
+    {
+        hasOriginalXml = true;
+    }
+
+    var initialTab = hasOriginalPdf ? "pdf" : "html";
 }
 
-<div id="originalPdfViewerContainer" class="w-100 h-100 d-flex flex-column" style="background: #525659; min-height: 72vh;">
-    @if (hasOriginalPdf)
-    {
-        <iframe src="/api/invoices/@Model.Id/original-pdf#view=FitH&toolbar=1" class="w-100 flex-grow-1 border-0 d-block" style="background: #525659; min-height: 72vh;" title="Bản thể hiện PDF gốc @Model.InvoiceSymbol - @Model.InvoiceNumber"></iframe>
-    }
-    else
-    {
-        <div class="d-flex flex-column justify-content-center align-items-center text-white h-100 py-5" style="min-height: 72vh;">
-            <div class="spinner-border text-light mb-3" role="status"></div>
-            <div class="fw-semibold">Đang tải bản thể hiện hóa đơn điện tử (@Model.InvoiceSymbol - @Model.InvoiceNumber)...</div>
+<div class="d-flex flex-column h-100 w-100" style="min-height: 650px; background: #525659;">
+    <!-- Thanh Toolbar điều khiển chế độ xem -->
+    <div class="bg-white border-bottom px-3 py-2 d-flex flex-wrap justify-content-between align-items-center gap-2 flex-shrink-0 shadow-sm">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1.5 fw-semibold" style="font-size: 0.85rem;">
+                <i class="bi bi-receipt-cutoff me-1"></i> @Model.InvoiceSymbol - @Model.InvoiceNumber
+            </span>
+            <span class="badge bg-light text-secondary border px-2 py-1.5" style="font-size: 0.82rem;">
+                <i class="bi bi-calendar3 me-1"></i> @Model.IssueDate.ToString("dd/MM/yyyy")
+            </span>
+            <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1.5 fw-bold" style="font-size: 0.85rem;">
+                @Model.TotalAmount.ToString("N0") đ
+            </span>
+
+            <div class="btn-group btn-group-sm ms-2" role="group" aria-label="Chế độ xem">
+                <button type="button" class="btn @(hasOriginalPdf ? "btn-primary" : "btn-outline-secondary") fw-semibold px-2.5" id="btnTabPdf" onclick="switchViewerTab('pdf')">
+                    <i class="bi bi-file-earmark-pdf-fill me-1 text-danger"></i> PDF Gốc Cổng Thuế
+                </button>
+                <button type="button" class="btn @(!hasOriginalPdf ? "btn-primary" : "btn-outline-secondary") fw-semibold px-2.5" id="btnTabHtml" onclick="switchViewerTab('html')">
+                    <i class="bi bi-filetype-html me-1 text-primary"></i> Bản thể hiện HTML
+                </button>
+                <button type="button" class="btn btn-outline-secondary fw-semibold px-2.5" id="btnTabXml" onclick="switchViewerTab('xml')">
+                    <i class="bi bi-filetype-xml me-1 text-success"></i> Dữ liệu XML
+                </button>
+            </div>
         </div>
-    }
+
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <a href="/Invoice/ViewHtml/@Model.Id" target="_blank" id="btnViewerOpenTab" class="btn btn-outline-dark btn-sm fw-semibold" title="Mở trang xem riêng toàn màn hình trên tab mới">
+                <i class="bi bi-box-arrow-up-right me-1"></i> Mở tab riêng
+            </a>
+            <button type="button" class="btn btn-outline-primary btn-sm fw-semibold" onclick="printCurrentInvoice()" title="In hóa đơn">
+                <i class="bi bi-printer me-1"></i> In hóa đơn
+            </button>
+            <button type="button" class="btn btn-danger btn-sm fw-semibold" onclick="downloadOriginalPdf(@Model.Id, '@Model.InvoiceSymbol', '@Model.InvoiceNumber')" title="Tải PDF gốc">
+                <i class="bi bi-download me-1"></i> Tải PDF gốc
+            </button>
+        </div>
+    </div>
+
+    <!-- Khung hiển thị nội dung hóa đơn -->
+    <div id="invoiceViewerContainer" class="flex-grow-1 w-100 position-relative" style="height: calc(100% - 48px); min-height: 650px; background: #525659;">
+        <iframe id="invoiceViewerFrame"
+                src="@(hasOriginalPdf ? $"/api/invoices/{Model.Id}/original-pdf#view=FitH&toolbar=1" : $"/Invoice/ViewHtml/{Model.Id}")"
+                class="w-100 h-100 border-0 d-block position-absolute top-0 start-0"
+                style="background: @(hasOriginalPdf ? "#525659" : "#ffffff"); min-height: 650px;"
+                title="Chi tiết hóa đơn @Model.InvoiceSymbol - @Model.InvoiceNumber">
+        </iframe>
+    </div>
 </div>
 
 <script>
-    function escapeHtmlText(str) {
-        if (!str) return '';
-        return String(str)
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;')
-            .replace(/'/g, '&#39;');
+    var currentInvoiceId = @Model.Id;
+    var currentTab = '@initialTab';
+    var hasPdf = @(hasOriginalPdf ? "true" : "false");
+
+    function switchViewerTab(tab) {
+        currentTab = tab;
+        var frame = document.getElementById('invoiceViewerFrame');
+        var openTabBtn = document.getElementById('btnViewerOpenTab');
+        var container = document.getElementById('invoiceViewerContainer');
+
+        var btnPdf = document.getElementById('btnTabPdf');
+        var btnHtml = document.getElementById('btnTabHtml');
+        var btnXml = document.getElementById('btnTabXml');
+
+        if (btnPdf) btnPdf.className = 'btn ' + (tab === 'pdf' ? 'btn-primary' : 'btn-outline-secondary') + ' fw-semibold px-2.5';
+        if (btnHtml) btnHtml.className = 'btn ' + (tab === 'html' ? 'btn-primary' : 'btn-outline-secondary') + ' fw-semibold px-2.5';
+        if (btnXml) btnXml.className = 'btn ' + (tab === 'xml' ? 'btn-primary' : 'btn-outline-secondary') + ' fw-semibold px-2.5';
+
+        if (tab === 'pdf') {
+            var pdfUrl = '/api/invoices/' + currentInvoiceId + '/original-pdf#view=FitH&toolbar=1';
+            if (frame) {
+                frame.style.background = '#525659';
+                frame.src = pdfUrl;
+            }
+            if (openTabBtn) {
+                openTabBtn.href = '/api/invoices/' + currentInvoiceId + '/original-pdf';
+            }
+        } else if (tab === 'html') {
+            var htmlUrl = '/Invoice/ViewHtml/' + currentInvoiceId;
+            if (frame) {
+                frame.style.background = '#ffffff';
+                frame.src = htmlUrl;
+            }
+            if (openTabBtn) {
+                openTabBtn.href = htmlUrl;
+            }
+        } else if (tab === 'xml') {
+            var xmlUrl = '/Invoice/ViewRawXml/' + currentInvoiceId;
+            if (frame) {
+                frame.style.background = '#ffffff';
+                frame.src = xmlUrl;
+            }
+            if (openTabBtn) {
+                openTabBtn.href = xmlUrl;
+            }
+        }
     }
 
-    function viewOriginalPdf(invoiceId) {
-        var container = document.getElementById('originalPdfViewerContainer');
-        if (container) {
-            container.innerHTML =
-                '<div class="d-flex flex-column justify-content-center align-items-center text-white h-100 py-5" style="min-height: 72vh;">' +
-                    '<div class="spinner-border text-light mb-3" role="status"></div>' +
-                    '<div class="fw-semibold">Đang tải bản thể hiện hóa đơn điện tử...</div>' +
-                '</div>';
+    function printCurrentInvoice() {
+        var printUrl = '/Invoice/ViewHtml/' + currentInvoiceId;
+        var printWin = window.open(printUrl, '_blank');
+        if (printWin) {
+            printWin.onload = function() {
+                try {
+                    printWin.print();
+                } catch(e) {}
+            };
         }
-
-        fetch('/api/invoices/' + invoiceId + '/original-pdf', {
-            method: 'GET',
-            headers: {
-                'Accept': 'application/pdf, application/json'
-            }
-        })
-        .then(function(res) {
-            var contentType = (res.headers.get('content-type') || '').toLowerCase();
-            if (res.ok && contentType.indexOf('application/pdf') !== -1) {
-                return res.blob().then(function(blob) {
-                    var blobUrl = URL.createObjectURL(blob);
-                    if (container) {
-                        container.innerHTML =
-                            '<iframe src="' + blobUrl + '#view=FitH&toolbar=1" class="w-100 flex-grow-1 border-0 d-block" style="background: #525659; min-height: 72vh;" title="Bản thể hiện PDF gốc"></iframe>';
-                    }
-                });
-            }
-
-            // Nếu không có tệp PDF gốc từ Cổng Thuế -> Tự động chuyển sang hiển thị bản thể hiện HTML chuẩn toàn bộ hóa đơn
-            if (container) {
-                container.innerHTML =
-                    '<div class="d-flex flex-column h-100 w-100" style="min-height: 72vh; background: #ffffff;">' +
-                        '<div class="alert alert-info py-1.5 px-3 mb-0 small border-0 border-bottom rounded-0 d-flex justify-content-between align-items-center bg-info-subtle text-info-emphasis">' +
-                            '<div><i class="bi bi-info-circle-fill me-1 text-info"></i> Bản thể hiện chuẩn hóa đơn điện tử từ dữ liệu XML gốc Tổng cục Thuế</div>' +
-                            '<a href="/Invoice/ViewHtml/' + invoiceId + '" target="_blank" class="btn btn-xs btn-outline-primary py-0 px-2 fw-semibold" style="font-size: 0.76rem;"><i class="bi bi-box-arrow-up-right me-1"></i> Mở tab riêng</a>' +
-                        '</div>' +
-                        '<iframe src="/Invoice/ViewHtml/' + invoiceId + '" class="w-100 flex-grow-1 border-0 d-block" style="background: #ffffff; min-height: 70vh;" title="Bản thể hiện hóa đơn điện tử chuẩn"></iframe>' +
-                    '</div>';
-            }
-        })
-        .catch(function(err) {
-            if (container) {
-                // Khi lỗi mạng cũng hiển thị bản thể hiện HTML
-                container.innerHTML =
-                    '<div class="d-flex flex-column h-100 w-100" style="min-height: 72vh; background: #ffffff;">' +
-                        '<iframe src="/Invoice/ViewHtml/' + invoiceId + '" class="w-100 flex-grow-1 border-0 d-block" style="background: #ffffff; min-height: 70vh;" title="Bản thể hiện hóa đơn điện tử chuẩn"></iframe>' +
-                    '</div>';
-            }
-        });
     }
 
     function downloadOriginalPdf(invoiceId, symbol, number) {
@@ -131,14 +176,5 @@
         .catch(function(err) {
             alert('Lỗi kết nối khi tải PDF gốc: ' + (err.message || err));
         });
-    }
-
-    @if (!hasOriginalPdf)
-    {
-        <text>
-        setTimeout(function() {
-            viewOriginalPdf(@Model.Id);
-        }, 30);
-        </text>
     }
 </script>
