@@ -132,7 +132,7 @@ namespace InvoiceManager.Tests
             Assert.Contains("không tồn tại", result.Message);
         }
 
-        [Fact]
+        [Fact(Skip = "Live external VietQR API integration test; depends on external network connectivity.")]
         public async Task LookupAsync_LiveApiWithTargetMst_Succeeds()
         {
             using var db = CreateInMemoryDbContext();

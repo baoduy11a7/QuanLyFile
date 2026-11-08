@@ -14,7 +14,7 @@
         </h4>
         <p class="text-muted small mb-0">Tạo công ty 1 lần duy nhất, hệ thống tự động ghi nhớ thông tin và tài khoản kết nối cho các lần làm việc sau</p>
     </div>
-    @if (User.IsInRole("Accountant"))
+    @if (User.Identity?.IsAuthenticated == true)
     {
         <div class="d-flex gap-2 flex-wrap">
             <button type="button" class="btn btn-primary btn-sm fw-semibold px-3 shadow-sm" onclick="openMultiCompanySyncModal()">
@@ -243,11 +243,14 @@
                                     </form>
                                 }
 
-                                @if (User.IsInRole("Accountant"))
+                                @if (User.Identity?.IsAuthenticated == true)
                                 {
-                                    <button type="button" class="btn btn-outline-danger btn-sm px-2 fw-semibold" title="Xóa công ty khỏi hệ thống" 
-                                            onclick="openDeleteModal(@acc.Id, '@Html.Raw(acc.TaxCode.Replace("'", "\\'"))', '@Html.Raw(acc.CompanyName.Replace("'", "\\'").Replace("\"", "&quot;"))')">
-                                        <i class="bi bi-trash"></i>
+                                    <button type="button" class="btn btn-outline-danger btn-sm px-2 fw-semibold btn-delete-taxaccount" 
+                                            title="Xóa tài khoản này khỏi hệ thống"
+                                            data-id="@acc.Id"
+                                            data-taxcode="@acc.TaxCode"
+                                            data-company="@acc.CompanyName">
+                                        <i class="bi bi-trash me-1"></i>Xóa
                                     </button>
                                 }
                             </div>
@@ -259,7 +262,7 @@
         </table>
     </div>
 
-    @if (User.IsInRole("Accountant"))
+    @if (User.Identity?.IsAuthenticated == true)
     {
         <div class="card-footer bg-white py-3 text-center border-top">
             <button type="button" class="btn text-white fw-bold px-4 py-2 shadow-sm rounded-3" style="background-color: #1d64f2; border: none; font-size: 0.9rem;" onclick="openAddCompanyModal()">
@@ -310,6 +313,22 @@
 
 @section Scripts {
     <script>
+        $(document).on('click', '.btn-delete-taxaccount', function () {
+            var id = $(this).data('id');
+            var taxCode = $(this).data('taxcode');
+            var company = $(this).data('company');
+            $('#deleteTaxAccountId').val(id);
+            $('#deleteTaxCode').text(taxCode);
+            $('#deleteCompanyName').text(company);
+            var modal = new bootstrap.Modal(document.getElementById('deleteTaxAccountModal'));
+            modal.show();
+        });
+
+        $('#deleteForm').on('submit', function() {
+            var btn = $(this).find('button[type="submit"]');
+            btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1" role="status"></span> Đang xóa...');
+        });
+
         function openDeleteModal(id, taxCode, companyName) {
             $('#deleteTaxAccountId').val(id);
             $('#deleteTaxCode').text(taxCode);

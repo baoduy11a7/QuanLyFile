@@ -50,6 +50,9 @@ namespace InvoiceManager.Services.Parsers
                     content = content.Substring(xmlStart);
                 }
 
+                // Tự động chuẩn hóa dấu & chưa escape để tránh lỗi parsing EntityName của XML chuẩn TT78
+                content = System.Text.RegularExpressions.Regex.Replace(content, @"&(?!(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)", "&amp;");
+
                 XDocument doc = XDocument.Parse(content);
                 var root = doc.Root;
                 if (root == null)

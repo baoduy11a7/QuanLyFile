@@ -425,12 +425,30 @@ namespace InvoiceManager.Controllers
 
             try
             {
-                // 1. Dọn dẹp các dữ liệu phụ thuộc
+                // 1. Dọn dẹp các tệp hóa đơn và hóa đơn phụ thuộc
+                var invoiceFiles = await _db.InvoiceFiles.Where(f => f.TaxAccountId == id).ToListAsync();
+                _db.InvoiceFiles.RemoveRange(invoiceFiles);
+
                 var invoices = await _db.Invoices
                     .Include(i => i.Details)
                     .Where(i => i.TaxAccountId == id)
                     .ToListAsync();
                 _db.Invoices.RemoveRange(invoices);
+
+                // Dọn dẹp hồ sơ và sổ sách Hộ kinh doanh liên quan (nếu có)
+                var hkdProfiles = await _db.HouseholdBusinessProfiles.Where(p => p.TaxAccountId == id).ToListAsync();
+                foreach (var hp in hkdProfiles)
+                {
+                    var revs = await _db.HouseholdRevenueEntries.Where(r => r.HouseholdProfileId == hp.Id).ToListAsync();
+                    _db.HouseholdRevenueEntries.RemoveRange(revs);
+                    var exps = await _db.HouseholdExpenseItems.Where(e => e.HouseholdProfileId == hp.Id).ToListAsync();
+                    _db.HouseholdExpenseItems.RemoveRange(exps);
+                    var invs = await _db.HouseholdInventoryItems.Where(i => i.HouseholdProfileId == hp.Id).ToListAsync();
+                    _db.HouseholdInventoryItems.RemoveRange(invs);
+                    var txs = await _db.HouseholdInventoryTransactions.Where(t => t.HouseholdProfileId == hp.Id).ToListAsync();
+                    _db.HouseholdInventoryTransactions.RemoveRange(txs);
+                }
+                _db.HouseholdBusinessProfiles.RemoveRange(hkdProfiles);
 
                 var userMappings = await _db.UserTaxAccounts
                     .Where(u => u.TaxAccountId == id)
@@ -487,14 +505,26 @@ namespace InvoiceManager.Controllers
                     $"Đã xóa tài khoản {account.CompanyName} cùng {invoices.Count} hóa đơn liên quan.",
                     null);
 
-                TempData["SuccessMessage"] = $"Đã xóa thành công tài khoản thuế: {account.CompanyName} (MST: {account.TaxCode})!";
+                var msg = $"Đã xóa thành công công ty / hộ kinh doanh: {account.CompanyName} (MST: {account.TaxCode})!";
+                TempData["SuccessMessage"] = msg;
+
+                if (Request.Headers["X-Requested-With"] == "XMLHttpRequest" || Request.ContentType?.Contains("application/json") == true)
+                {
+                    return Json(new { success = true, message = msg });
+                }
+
+                return RedirectToAction(nameof(Index));
             }
             catch (Exception ex)
             {
-                TempData["ErrorMessage"] = $"Lỗi khi xóa tài khoản thuế: {ex.Message}";
+                var errMsg = "Lỗi khi xóa tài khoản thuế: " + ex.Message;
+                TempData["ErrorMessage"] = errMsg;
+                if (Request.Headers["X-Requested-With"] == "XMLHttpRequest" || Request.ContentType?.Contains("application/json") == true)
+                {
+                    return Json(new { success = false, message = errMsg });
+                }
+                return RedirectToAction(nameof(Index));
             }
-
-            return RedirectToAction(nameof(Index));
         }
 
         [HttpPost]
