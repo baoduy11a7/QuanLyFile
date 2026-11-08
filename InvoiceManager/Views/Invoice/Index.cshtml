@@ -474,10 +474,8 @@
 
             </button>
 
-            <button type="button" class="btn btn-primary btn-sm fw-semibold px-3" onclick="triggerAutoQuickDownload()" title="Tự động tải nhanh dữ liệu 30 ngày gần nhất và tệp gốc">
-
-                <i class="bi bi-lightning-charge-fill me-1"></i> Tải nhanh dữ liệu hoá đơn
-
+            <button type="button" id="btnBatchDownloadPdf" class="btn btn-primary btn-sm fw-semibold px-3" onclick="triggerBatchPdfZip()" title="Tải hàng loạt hóa đơn dạng PDF (tệp nén .ZIP)">
+                <i class="bi bi-file-earmark-pdf-fill me-1"></i> Tải hàng loạt hóa đơn PDF
             </button>
 
         </div>
@@ -2459,31 +2457,48 @@
 
 
         function triggerBatchPdfZip() {
-
             var selected = [];
-
             $('.row-select:checked').each(function() {
-
                 selected.push($(this).val());
-
             });
 
+            // Đồng bộ dữ liệu bộ lọc mới nhất từ filterForm sang formBatchPdfZip nếu có
+            if ($('#filterForm').length > 0) {
+                $('#formBatchPdfZip [name="InvoiceType"]').val($('#inputInvoiceType').val() || '@filter.InvoiceType');
+                $('#formBatchPdfZip [name="FromDate"]').val($('#inputFromDate').val() || '@(filter.FromDate?.ToString("yyyy-MM-dd"))');
+                $('#formBatchPdfZip [name="ToDate"]').val($('#inputToDate').val() || '@(filter.ToDate?.ToString("yyyy-MM-dd"))');
+                $('#formBatchPdfZip [name="Keyword"]').val($('#filterForm input[name="Keyword"]').val() || '');
+                $('#formBatchPdfZip [name="SellerTaxCode"]').val($('#filterForm input[name="SellerTaxCode"]').val() || '');
+                $('#formBatchPdfZip [name="SellerName"]').val($('#filterForm input[name="SellerName"]').val() || '');
+                $('#formBatchPdfZip [name="InvoiceSymbol"]').val($('#filterForm input[name="InvoiceSymbol"]').val() || '');
+                $('#formBatchPdfZip [name="InvoiceNumber"]').val($('#filterForm input[name="InvoiceNumber"]').val() || '');
+                $('#formBatchPdfZip [name="TemplateType"]').val($('#filterForm select[name="TemplateType"]').val() || '');
+            }
+
             var container = $('#selectedPdfIdsContainer');
-
             container.empty();
-
             if (selected.length > 0) {
-
                 selected.forEach(function(id) {
-
                     container.append('<input type="hidden" name="selectedIds" value="' + id + '" />');
-
                 });
+            }
 
+            var $btn = $('#btnBatchDownloadPdf');
+            var origHtml = $btn.html();
+            $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1" role="status"></span> Đang tạo tệp PDF ZIP...');
+
+            var msg = selected.length > 0
+                ? 'Đang đóng gói và tải xuống <strong>' + selected.length + ' hóa đơn PDF</strong> đã chọn...'
+                : 'Đang đóng gói và tải xuống toàn bộ hóa đơn PDF theo bộ lọc...';
+            if (typeof showFloatingToast === 'function') {
+                showFloatingToast(msg);
             }
 
             $('#formBatchPdfZip').submit();
 
+            setTimeout(function() {
+                $btn.prop('disabled', false).html(origHtml);
+            }, 3500);
         }
 
 
