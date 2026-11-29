@@ -819,6 +819,7 @@ namespace InvoiceManager.Controllers
             var inv = await _db.Invoices
                 .Include(i => i.TaxAccount)
                 .Include(i => i.Files)
+                .Include(i => i.Details)
                 .FirstOrDefaultAsync(i => i.Id == invoiceId && i.TaxAccountId == taxAccountId.Value, ct);
 
             if (inv == null)
@@ -933,6 +934,24 @@ namespace InvoiceManager.Controllers
                         xmlBytes = await System.IO.File.ReadAllBytesAsync(inv.RawXmlPath, ct);
                     }
 
+                    if (xmlBytes == null && _exportService != null)
+                    {
+                        var generatedXml = _exportService.GenerateInvoiceXml(inv);
+                        if (!string.IsNullOrWhiteSpace(generatedXml))
+                        {
+                            xmlBytes = System.Text.Encoding.UTF8.GetBytes(generatedXml);
+                            await _invoiceFileService.SaveSingleFileAsync(
+                                inv.Id,
+                                taxAccountId.Value,
+                                $"HD_{inv.InvoiceSymbol}_{inv.InvoiceNumber}.xml",
+                                ".xml",
+                                "application/xml",
+                                xmlBytes,
+                                "GDT-Xml",
+                                ct);
+                        }
+                    }
+
                     if (xmlBytes != null && xmlBytes.Length > 0)
                     {
                         if (_origConfigService != null)
@@ -997,6 +1016,7 @@ namespace InvoiceManager.Controllers
             var invoices = await _db.Invoices
                 .Include(i => i.TaxAccount)
                 .Include(i => i.Files)
+                .Include(i => i.Details)
                 .Where(i => invoiceIds.Contains(i.Id) && i.TaxAccountId == taxAccountId.Value)
                 .ToListAsync(ct);
 
@@ -1039,27 +1059,37 @@ namespace InvoiceManager.Controllers
                         }
                     }
 
-                    // 2. Thêm XML gốc nếu có
+                    // 2. Thêm XML gốc nếu có (hoặc sinh chuẩn QĐ 1450)
                     var xmlFile = inv.Files.FirstOrDefault(f => string.Equals(f.FileExtension, ".xml", System.StringComparison.OrdinalIgnoreCase) && f.Status == "Valid" && System.IO.File.Exists(f.FilePath));
                     string? xmlPath = xmlFile?.FilePath ?? (System.IO.File.Exists(inv.RawXmlPath) ? inv.RawXmlPath : null);
-                    if (!string.IsNullOrEmpty(xmlPath) && System.IO.File.Exists(xmlPath))
+                    try
                     {
-                        try
+                        byte[]? xmlBytes = null;
+                        if (!string.IsNullOrEmpty(xmlPath) && System.IO.File.Exists(xmlPath))
                         {
-                            var xmlBytes = await System.IO.File.ReadAllBytesAsync(xmlPath, ct);
-                            if (xmlBytes != null && xmlBytes.Length > 0)
+                            xmlBytes = await System.IO.File.ReadAllBytesAsync(xmlPath, ct);
+                        }
+                        else if (_exportService != null)
+                        {
+                            var generatedXml = _exportService.GenerateInvoiceXml(inv);
+                            if (!string.IsNullOrWhiteSpace(generatedXml))
                             {
-                                var entryName = $"{inv.TaxAccount?.TaxCode ?? "MST"}/{inv.IssueDate.Year}/{inv.IssueDate.Month:D2}/HD_{inv.InvoiceSymbol}_{inv.InvoiceNumber}_{inv.SellerTaxCode}.xml";
-                                if (entryNames.Add(entryName))
-                                {
-                                    var entry = archive.CreateEntry(entryName, System.IO.Compression.CompressionLevel.Optimal);
-                                    using var s = entry.Open();
-                                    await s.WriteAsync(xmlBytes, 0, xmlBytes.Length, ct);
-                                }
+                                xmlBytes = System.Text.Encoding.UTF8.GetBytes(generatedXml);
                             }
                         }
-                        catch { }
+
+                        if (xmlBytes != null && xmlBytes.Length > 0)
+                        {
+                            var entryName = $"{inv.TaxAccount?.TaxCode ?? "MST"}/{inv.IssueDate.Year}/{inv.IssueDate.Month:D2}/HD_{inv.InvoiceSymbol}_{inv.InvoiceNumber}_{inv.SellerTaxCode}.xml";
+                            if (entryNames.Add(entryName))
+                            {
+                                var entry = archive.CreateEntry(entryName, System.IO.Compression.CompressionLevel.Optimal);
+                                using var s = entry.Open();
+                                await s.WriteAsync(xmlBytes, 0, xmlBytes.Length, ct);
+                            }
+                        }
                     }
+                    catch { }
                 }
             }
 

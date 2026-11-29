@@ -120,14 +120,14 @@ namespace InvoiceManager.Controllers
             return RedirectToAction("Index", "Invoice");
         }
 
-        private bool IsRestrictedAdmin() => User?.IsInRole("Admin") == true && User?.IsInRole("Accountant") != true;
+        private bool CanManageTaxAccounts() => User?.IsInRole("Accountant") == true;
 
         [HttpGet]
         public IActionResult Create(string? taxCode = null, string? companyName = null, string? address = null, string? shortName = null)
         {
-            if (IsRestrictedAdmin())
+            if (!CanManageTaxAccounts())
             {
-                TempData["ErrorMessage"] = "Tài khoản Admin chỉ được xem công ty / hộ kinh doanh của mình, không có quyền thêm mới.";
+                TempData["ErrorMessage"] = "Chỉ tài khoản Kế toán mới có quyền thêm mới công ty / hộ kinh doanh.";
                 return RedirectToAction(nameof(Index));
             }
 
@@ -145,9 +145,9 @@ namespace InvoiceManager.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Create(CreateTaxAccountViewModel model)
         {
-            if (IsRestrictedAdmin())
+            if (!CanManageTaxAccounts())
             {
-                TempData["ErrorMessage"] = "Tài khoản Admin chỉ được xem công ty / hộ kinh doanh của mình, không có quyền thêm mới.";
+                TempData["ErrorMessage"] = "Chỉ tài khoản Kế toán mới có quyền thêm mới công ty / hộ kinh doanh.";
                 return RedirectToAction(nameof(Index));
             }
 
@@ -180,9 +180,9 @@ namespace InvoiceManager.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> CreateAjax([FromBody] CreateTaxAccountViewModel model)
         {
-            if (IsRestrictedAdmin())
+            if (!CanManageTaxAccounts())
             {
-                return Json(new { success = false, message = "Tài khoản Admin chỉ được xem công ty / hộ kinh doanh của mình, không có quyền thêm mới." });
+                return Json(new { success = false, message = "Chỉ tài khoản Kế toán mới có quyền thêm mới công ty / hộ kinh doanh." });
             }
 
             if (model == null || string.IsNullOrWhiteSpace(model.TaxCode))
@@ -410,9 +410,9 @@ namespace InvoiceManager.Controllers
         [Authorize]
         public async Task<IActionResult> Delete(int id)
         {
-            if (IsRestrictedAdmin() || !await _taxAccountContext.HasAccessToTaxAccountAsync(id))
+            if (!CanManageTaxAccounts() || !await _taxAccountContext.HasAccessToTaxAccountAsync(id))
             {
-                TempData["ErrorMessage"] = "Bạn không có quyền xóa doanh nghiệp này.";
+                TempData["ErrorMessage"] = "Chỉ tài khoản Kế toán mới có quyền xóa công ty / hộ kinh doanh này.";
                 return RedirectToAction(nameof(Index));
             }
 
@@ -548,9 +548,9 @@ namespace InvoiceManager.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> QuickAddFromTaxCode(string taxCode, string? returnUrl = null)
         {
-            if (IsRestrictedAdmin())
+            if (!CanManageTaxAccounts())
             {
-                TempData["ErrorMessage"] = "Tài khoản Admin chỉ được xem công ty / hộ kinh doanh của mình, không có quyền thêm mới.";
+                TempData["ErrorMessage"] = "Chỉ tài khoản Kế toán mới có quyền thêm mới công ty / hộ kinh doanh.";
                 return RedirectToAction(nameof(Index));
             }
 
@@ -584,9 +584,9 @@ namespace InvoiceManager.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> UpdateFromTaxCode(string taxCode, string? returnUrl = null)
         {
-            if (IsRestrictedAdmin())
+            if (!CanManageTaxAccounts())
             {
-                TempData["ErrorMessage"] = "Tài khoản Admin không có quyền thêm hoặc cập nhật công ty khác.";
+                TempData["ErrorMessage"] = "Chỉ tài khoản Kế toán mới có quyền thêm hoặc cập nhật công ty / hộ kinh doanh.";
                 return RedirectToAction(nameof(Index));
             }
 
@@ -620,9 +620,9 @@ namespace InvoiceManager.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> QuickCrawlAndSelect([FromBody] QuickCrawlRequest model)
         {
-            if (IsRestrictedAdmin())
+            if (!CanManageTaxAccounts())
             {
-                return Json(new { success = false, message = "Tài khoản Admin chỉ được xem công ty / hộ kinh doanh của mình, không có quyền thêm mới." });
+                return Json(new { success = false, message = "Chỉ tài khoản Kế toán mới có quyền thêm mới công ty / hộ kinh doanh." });
             }
 
             if (string.IsNullOrWhiteSpace(model?.TaxCode))
@@ -708,6 +708,11 @@ namespace InvoiceManager.Controllers
             string? gdtUsername,
             string? gdtPassword)
         {
+            if (!CanManageTaxAccounts())
+            {
+                return Json(new { success = false, message = "Chỉ tài khoản Kế toán mới có quyền thêm hoặc chỉnh sửa công ty / hộ kinh doanh." });
+            }
+
             if (string.IsNullOrWhiteSpace(taxCode))
             {
                 return Json(new { success = false, message = "Vui lòng nhập Mã số thuế." });

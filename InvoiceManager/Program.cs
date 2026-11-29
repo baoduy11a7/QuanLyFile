@@ -249,7 +249,7 @@ else
     app.UseHsts();
 }
 
-if (!isRender)
+if (!isRender && !app.Environment.IsDevelopment())
 {
     app.UseHttpsRedirection();
 }

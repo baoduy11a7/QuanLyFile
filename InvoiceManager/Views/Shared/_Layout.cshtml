@@ -834,7 +834,7 @@
                                 @if (!accessibleAccounts.Any())
                                 {
                                     <div class="text-center text-muted small py-3 px-2">
-                                        Chưa có công ty nào. Nhấn nút bên dưới để thêm mới.
+                                        @(User.IsInRole("Accountant") ? "Chưa có công ty nào. Nhấn nút bên dưới để thêm mới." : "Chưa có công ty / hộ kinh doanh nào được phân quyền.")
                                     </div>
                                 }
                                 @foreach (var acc in accessibleAccounts)
@@ -858,12 +858,15 @@
                                 }
                             </div>
 
-                            <!-- Bottom Button: + Thêm công ty / Hộ kinh doanh -->
-                            <div class="p-2.5 bg-light border-top text-center">
-                                <button type="button" class="btn btn-primary btn-sm w-100 py-2 fw-semibold d-flex align-items-center justify-content-center gap-2 shadow-sm border-0 company-dropdown-btn-add" id="btnDropdownAddCompany" onclick="openCompanyModal(false)">
-                                    <i class="bi bi-plus-circle-fill"></i> Thêm công ty / Hộ kinh doanh
-                                </button>
-                            </div>
+                            @if (User.IsInRole("Accountant"))
+                            {
+                                <!-- Bottom Button: + Thêm công ty / Hộ kinh doanh -->
+                                <div class="p-2.5 bg-light border-top text-center">
+                                    <button type="button" class="btn btn-primary btn-sm w-100 py-2 fw-semibold d-flex align-items-center justify-content-center gap-2 shadow-sm border-0 company-dropdown-btn-add" id="btnDropdownAddCompany" onclick="openCompanyModal(false)">
+                                        <i class="bi bi-plus-circle-fill"></i> Thêm công ty / Hộ kinh doanh
+                                    </button>
+                                </div>
+                            }
                         </div>
                     </div>
 
@@ -926,125 +929,128 @@
         @RenderBody()
     </main>
 
-    <!-- Modal: Thêm công ty / Hộ kinh doanh mới (Chuẩn giao diện Ảnh 2 - Nhập 1 lần ghi nhớ mãi mãi) -->
-    <div class="modal fade" id="modalCompanySetup" tabindex="-1" aria-labelledby="modalCompanySetupLabel" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered modal-lg" style="max-width: 680px;">
-            <div class="modal-content border-0 shadow-lg rounded-3">
-                <div class="modal-header border-bottom py-3 px-4">
-                    <h6 class="modal-title fw-bold text-dark mb-0" id="modalCompanySetupLabel">Thêm công ty / Hộ kinh doanh mới</h6>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <form id="formCompanySetup" onsubmit="submitCompanySetupModal(event)">
-                    @Html.AntiForgeryToken()
-                    <input type="hidden" id="compModalId" name="id" value="" />
-                    <div class="modal-body px-4 py-3">
-                        <!-- Tabs: Công ty / Doanh nghiệp | Hộ kinh doanh -->
-                        <div class="row g-2 mb-3">
-                            <div class="col-6">
-                                <button type="button" id="btnTypeEnterprise" class="btn btn-primary btn-sm w-100 fw-semibold py-2" onclick="selectCompanyEntityType('enterprise')">
-                                    Công ty / Doanh nghiệp
-                                </button>
-                            </div>
-                            <div class="col-6">
-                                <button type="button" id="btnTypeHousehold" class="btn btn-light border btn-sm w-100 fw-medium text-secondary py-2" onclick="selectCompanyEntityType('household')">
-                                    Hộ kinh doanh
-                                </button>
-                            </div>
-                        </div>
-
-                        <div class="row g-3">
-                            <!-- Mã số thuế (*) -->
-                            <div class="col-md-6">
-                                <label class="form-label small fw-semibold mb-1">Mã số thuế <span class="text-danger">(*)</span></label>
-                                <div class="input-group input-group-sm">
-                                    <input type="text" id="compModalTaxCode" name="taxCode" class="form-control" placeholder="Nhập MST (tự động điền tên CTy)..." required onblur="autoLookupCompanyByMst(this.value)" />
-                                    <button type="button" class="btn btn-outline-primary" onclick="autoLookupCompanyByMst(document.getElementById('compModalTaxCode').value)" title="Tự động lấy tên và địa chỉ công ty từ MST">
-                                        <i class="bi bi-search" id="compModalLookupIcon"></i>
+    @if (User.IsInRole("Accountant"))
+    {
+        <!-- Modal: Thêm công ty / Hộ kinh doanh mới (Chuẩn giao diện Ảnh 2 - Nhập 1 lần ghi nhớ mãi mãi) -->
+        <div class="modal fade" id="modalCompanySetup" tabindex="-1" aria-labelledby="modalCompanySetupLabel" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered modal-lg" style="max-width: 680px;">
+                <div class="modal-content border-0 shadow-lg rounded-3">
+                    <div class="modal-header border-bottom py-3 px-4">
+                        <h6 class="modal-title fw-bold text-dark mb-0" id="modalCompanySetupLabel">Thêm công ty / Hộ kinh doanh mới</h6>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <form id="formCompanySetup" onsubmit="submitCompanySetupModal(event)">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" id="compModalId" name="id" value="" />
+                        <div class="modal-body px-4 py-3">
+                            <!-- Tabs: Công ty / Doanh nghiệp | Hộ kinh doanh -->
+                            <div class="row g-2 mb-3">
+                                <div class="col-6">
+                                    <button type="button" id="btnTypeEnterprise" class="btn btn-primary btn-sm w-100 fw-semibold py-2" onclick="selectCompanyEntityType('enterprise')">
+                                        Công ty / Doanh nghiệp
+                                    </button>
+                                </div>
+                                <div class="col-6">
+                                    <button type="button" id="btnTypeHousehold" class="btn btn-light border btn-sm w-100 fw-medium text-secondary py-2" onclick="selectCompanyEntityType('household')">
+                                        Hộ kinh doanh
                                     </button>
                                 </div>
                             </div>
 
-                            <!-- Tên gợi nhớ (*) -->
-                            <div class="col-md-6">
-                                <label class="form-label small fw-semibold mb-1">Tên gợi nhớ <span class="text-danger">(*)</span></label>
-                                <input type="text" id="compModalAlias" name="aliasName" class="form-control form-control-sm" placeholder="Nhập tên gợi nhớ công ty / Hộ kinh doanh" required />
-                            </div>
-
-                            <!-- Tên kế toán -->
-                            <div class="col-md-6">
-                                <label class="form-label small fw-semibold mb-1">Tên kế toán</label>
-                                <input type="text" id="compModalAccountant" name="accountantName" class="form-control form-control-sm" placeholder="Nhập tên kế toán" />
-                            </div>
-
-                            <!-- Tên công ty -->
-                            <div class="col-md-6">
-                                <label class="form-label small fw-semibold mb-1">Tên công ty</label>
-                                <input type="text" id="compModalCompanyName" name="companyName" class="form-control form-control-sm" placeholder="Nhập tên công ty" />
-                            </div>
-
-                            <!-- Tên giám đốc -->
-                            <div class="col-md-6">
-                                <label class="form-label small fw-semibold mb-1">Tên giám đốc</label>
-                                <input type="text" id="compModalDirector" name="representative" class="form-control form-control-sm" placeholder="Nhập tên giám đốc" />
-                            </div>
-
-                            <!-- Địa chỉ công ty / hộ kinh doanh -->
-                            <div class="col-md-6">
-                                <label class="form-label small fw-semibold mb-1">Địa chỉ công ty / hộ kinh doanh</label>
-                                <input type="text" id="compModalAddress" name="address" class="form-control form-control-sm" placeholder="Nhập địa chỉ..." />
-                            </div>
-                        </div>
-
-                        <!-- Tài khoản Hóa đơn điện tử (Ghi nhớ 1 lần) -->
-                        <div class="border rounded-3 p-2.5 px-3 mt-3 bg-light bg-opacity-50">
-                            <div class="d-flex justify-content-between align-items-center">
-                                <div>
-                                    <span class="small fw-semibold text-dark">Tài khoản Hóa đơn điện tử</span>
-                                    <span id="compModalGdtSavedBadge" class="badge bg-success-subtle text-success border border-success-subtle ms-2 d-none" style="font-size: 0.7rem;">
-                                        <i class="bi bi-check-circle-fill me-1"></i>Đã ghi nhớ mật khẩu
-                                    </span>
-                                </div>
-                                <button type="button" class="btn btn-outline-success btn-sm py-1 px-2.5 fw-semibold" style="font-size: 0.78rem;" onclick="$('#compModalGdtCredentialsBox').slideToggle(150)">
-                                    <i class="bi bi-link-45deg me-1"></i>Kết nối tài khoản
-                                </button>
-                            </div>
-                            <div id="compModalGdtCredentialsBox" class="mt-2 pt-2 border-top">
-                                <div class="row g-2">
-                                    <div class="col-md-6">
-                                        <label class="form-label small text-muted mb-1" style="font-size: 0.75rem;">Tên đăng nhập Cổng HĐĐT (hoadondientu.gdt.gov.vn)</label>
-                                        <input type="text" id="compModalGdtUser" name="gdtUsername" class="form-control form-control-sm" placeholder="Mặc định theo Mã số thuế" />
+                            <div class="row g-3">
+                                <!-- Mã số thuế (*) -->
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold mb-1">Mã số thuế <span class="text-danger">(*)</span></label>
+                                    <div class="input-group input-group-sm">
+                                        <input type="text" id="compModalTaxCode" name="taxCode" class="form-control" placeholder="Nhập MST (tự động điền tên CTy)..." required onblur="autoLookupCompanyByMst(this.value)" />
+                                        <button type="button" class="btn btn-outline-primary" onclick="autoLookupCompanyByMst(document.getElementById('compModalTaxCode').value)" title="Tự động lấy tên và địa chỉ công ty từ MST">
+                                            <i class="bi bi-search" id="compModalLookupIcon"></i>
+                                        </button>
                                     </div>
-                                    <div class="col-md-6">
-                                        <label class="form-label small text-muted mb-1" style="font-size: 0.75rem;">Mật khẩu Cổng HĐĐT (Lưu 1 lần dùng mãi mãi)</label>
-                                        <div class="input-group input-group-sm">
-                                            <input type="password" id="compModalGdtPass" name="gdtPassword" class="form-control" placeholder="Nhập mật khẩu Cổng Thuế..." />
-                                            <button class="btn btn-outline-secondary" type="button" onclick="toggleCompModalPass()">
-                                                <i class="bi bi-eye" id="compModalPassIcon"></i>
-                                            </button>
+                                </div>
+
+                                <!-- Tên gợi nhớ (*) -->
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold mb-1">Tên gợi nhớ <span class="text-danger">(*)</span></label>
+                                    <input type="text" id="compModalAlias" name="aliasName" class="form-control form-control-sm" placeholder="Nhập tên gợi nhớ công ty / Hộ kinh doanh" required />
+                                </div>
+
+                                <!-- Tên kế toán -->
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold mb-1">Tên kế toán</label>
+                                    <input type="text" id="compModalAccountant" name="accountantName" class="form-control form-control-sm" placeholder="Nhập tên kế toán" />
+                                </div>
+
+                                <!-- Tên công ty -->
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold mb-1">Tên công ty</label>
+                                    <input type="text" id="compModalCompanyName" name="companyName" class="form-control form-control-sm" placeholder="Nhập tên công ty" />
+                                </div>
+
+                                <!-- Tên giám đốc -->
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold mb-1">Tên giám đốc</label>
+                                    <input type="text" id="compModalDirector" name="representative" class="form-control form-control-sm" placeholder="Nhập tên giám đốc" />
+                                </div>
+
+                                <!-- Địa chỉ công ty / hộ kinh doanh -->
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold mb-1">Địa chỉ công ty / hộ kinh doanh</label>
+                                    <input type="text" id="compModalAddress" name="address" class="form-control form-control-sm" placeholder="Nhập địa chỉ..." />
+                                </div>
+                            </div>
+
+                            <!-- Tài khoản Hóa đơn điện tử (Ghi nhớ 1 lần) -->
+                            <div class="border rounded-3 p-2.5 px-3 mt-3 bg-light bg-opacity-50">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <div>
+                                        <span class="small fw-semibold text-dark">Tài khoản Hóa đơn điện tử</span>
+                                        <span id="compModalGdtSavedBadge" class="badge bg-success-subtle text-success border border-success-subtle ms-2 d-none" style="font-size: 0.7rem;">
+                                            <i class="bi bi-check-circle-fill me-1"></i>Đã ghi nhớ mật khẩu
+                                        </span>
+                                    </div>
+                                    <button type="button" class="btn btn-outline-success btn-sm py-1 px-2.5 fw-semibold" style="font-size: 0.78rem;" onclick="$('#compModalGdtCredentialsBox').slideToggle(150)">
+                                        <i class="bi bi-link-45deg me-1"></i>Kết nối tài khoản
+                                    </button>
+                                </div>
+                                <div id="compModalGdtCredentialsBox" class="mt-2 pt-2 border-top">
+                                    <div class="row g-2">
+                                        <div class="col-md-6">
+                                            <label class="form-label small text-muted mb-1" style="font-size: 0.75rem;">Tên đăng nhập Cổng HĐĐT (hoadondientu.gdt.gov.vn)</label>
+                                            <input type="text" id="compModalGdtUser" name="gdtUsername" class="form-control form-control-sm" placeholder="Mặc định theo Mã số thuế" />
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label small text-muted mb-1" style="font-size: 0.75rem;">Mật khẩu Cổng HĐĐT (Lưu 1 lần dùng mãi mãi)</label>
+                                            <div class="input-group input-group-sm">
+                                                <input type="password" id="compModalGdtPass" name="gdtPassword" class="form-control" placeholder="Nhập mật khẩu Cổng Thuế..." />
+                                                <button class="btn btn-outline-secondary" type="button" onclick="toggleCompModalPass()">
+                                                    <i class="bi bi-eye" id="compModalPassIcon"></i>
+                                                </button>
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
                             </div>
-                        </div>
 
-                        <!-- Tài khoản Thuế điện tử -->
-                        <div class="border rounded-3 p-2.5 px-3 mt-2 bg-light bg-opacity-50 d-flex justify-content-between align-items-center">
-                            <span class="small fw-semibold text-dark">Tài khoản Thuế điện tử</span>
-                            <button type="button" class="btn btn-outline-success btn-sm py-1 px-2.5 fw-semibold" style="font-size: 0.78rem;" onclick="$('#compModalGdtCredentialsBox').slideDown(150); $('#compModalGdtPass').focus();">
-                                <i class="bi bi-link-45deg me-1"></i>Kết nối tài khoản
-                            </button>
-                        </div>
+                            <!-- Tài khoản Thuế điện tử -->
+                            <div class="border rounded-3 p-2.5 px-3 mt-2 bg-light bg-opacity-50 d-flex justify-content-between align-items-center">
+                                <span class="small fw-semibold text-dark">Tài khoản Thuế điện tử</span>
+                                <button type="button" class="btn btn-outline-success btn-sm py-1 px-2.5 fw-semibold" style="font-size: 0.78rem;" onclick="$('#compModalGdtCredentialsBox').slideDown(150); $('#compModalGdtPass').focus();">
+                                    <i class="bi bi-link-45deg me-1"></i>Kết nối tài khoản
+                                </button>
+                            </div>
 
-                        <div id="compModalAlert" class="alert d-none mt-3 mb-0 py-2 small"></div>
-                    </div>
-                    <div class="modal-footer border-top py-2.5 px-4">
-                        <button type="button" class="btn btn-light border btn-sm px-3" data-bs-dismiss="modal">Quay lại</button>
-                        <button type="submit" class="btn btn-primary btn-sm px-4 fw-semibold" id="btnSaveCompanyModal">Lưu công ty</button>
-                    </div>
-                </form>
+                            <div id="compModalAlert" class="alert d-none mt-3 mb-0 py-2 small"></div>
+                        </div>
+                        <div class="modal-footer border-top py-2.5 px-4">
+                            <button type="button" class="btn btn-light border btn-sm px-3" data-bs-dismiss="modal">Quay lại</button>
+                            <button type="submit" class="btn btn-primary btn-sm px-4 fw-semibold" id="btnSaveCompanyModal">Lưu công ty</button>
+                        </div>
+                    </form>
+                </div>
             </div>
         </div>
-    </div>
+    }
 
     <!-- Modals: Cấu hình thông tin lấy hóa đơn gốc & Tiến trình tải hàng loạt -->
     <partial name="_OriginalInvoiceModalsPartial" />

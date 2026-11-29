@@ -359,10 +359,11 @@
     };
 
     function extractInvoiceDataFromRow(row, id) {
-        var num = row.find('td:nth-child(4)').text().trim() || row.attr('data-number') || '';
-        var sym = row.find('td:nth-child(3)').text().trim() || row.attr('data-symbol') || '';
-        var sellerTax = row.find('td:nth-child(6)').text().trim() || row.attr('data-sellertax') || '';
-        var sellerName = row.find('td:nth-child(7)').text().trim() || row.attr('data-sellername') || '';
+        var num = row.find('td:nth-child(5)').text().trim() || row.attr('data-number') || '';
+        var sym = row.find('td:nth-child(4)').text().trim() || row.attr('data-symbol') || '';
+        var sellerTax = row.find('td:nth-child(7)').text().trim() || row.attr('data-sellertax') || '';
+        var sellerNameEl = row.find('td:nth-child(8) .fw-semibold').first();
+        var sellerName = (sellerNameEl.length ? sellerNameEl.text().trim() : row.find('td:nth-child(8)').text().trim()) || row.attr('data-sellername') || '';
 
         return {
             id: parseInt(id),

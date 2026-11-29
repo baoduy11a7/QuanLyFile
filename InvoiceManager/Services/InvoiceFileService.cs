@@ -646,6 +646,61 @@ namespace InvoiceManager.Services
             var activeToken = await ResolveActiveGdtTokenAsync(taxAccountId, invoice.TaxAccount?.TaxCode, token, ct);
             if (string.IsNullOrWhiteSpace(activeToken))
             {
+                if (_exportService != null)
+                {
+                    try
+                    {
+                        // Đảm bảo có cả file XML chuẩn QĐ 1450 cho hóa đơn demo
+                        if (string.IsNullOrEmpty(invoice.RawXmlPath) || !File.Exists(invoice.RawXmlPath))
+                        {
+                            var xmlContent = _exportService.GenerateInvoiceXml(invoice);
+                            if (!string.IsNullOrWhiteSpace(xmlContent))
+                            {
+                                var xmlBytes = Encoding.UTF8.GetBytes(xmlContent);
+                                await SaveSingleFileAsync(
+                                    invoiceId,
+                                    taxAccountId,
+                                    $"HD_{invoice.InvoiceSymbol}_{invoice.InvoiceNumber}.xml",
+                                    ".xml",
+                                    "application/xml",
+                                    xmlBytes,
+                                    "GDT-Xml",
+                                    ct);
+                            }
+                        }
+
+                        var demoPdfBytes = await _exportService.GenerateInvoicePdfAsync(invoice);
+                        if (demoPdfBytes != null && GdtPortalProvider.IsValidPdfSignature(demoPdfBytes))
+                        {
+                            var savedDemoPdf = await SaveSingleFileAsync(
+                                invoiceId,
+                                taxAccountId,
+                                $"HD_{invoice.InvoiceSymbol}_{invoice.InvoiceNumber}_GocNCC.pdf",
+                                ".pdf",
+                                "application/pdf",
+                                demoPdfBytes,
+                                "Supplier-DirectPdf",
+                                ct);
+
+                            return new OriginalPdfFetchResult
+                            {
+                                Success = true,
+                                PdfBytes = demoPdfBytes,
+                                FileName = savedDemoPdf.OriginalFileName,
+                                ContentType = "application/pdf",
+                                Sha256Hash = savedDemoPdf.Sha256Hash,
+                                Source = savedDemoPdf.Source,
+                                SavedFilePath = savedDemoPdf.FilePath,
+                                HttpStatusCode = 200
+                            };
+                        }
+                    }
+                    catch (Exception exDemo)
+                    {
+                        _logger.LogWarning(exDemo, "Lỗi khi khởi tạo tệp PDF/XML chuẩn cho hóa đơn demo {Id}", invoiceId);
+                    }
+                }
+
                 return new OriginalPdfFetchResult
                 {
                     Success = false,

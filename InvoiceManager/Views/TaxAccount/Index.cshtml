@@ -121,7 +121,14 @@
                     <tr>
                         <td colspan="8" class="text-center py-5 text-muted">
                             <i class="bi bi-buildings fs-1 d-block mb-2 text-secondary opacity-50"></i>
-                            Chưa có công ty hoặc hộ kinh doanh nào. Bấm nút <strong>"+ Thêm công ty / Hộ kinh doanh"</strong> để tạo mới.
+                            @if (User.IsInRole("Accountant"))
+                            {
+                                <span>Chưa có công ty hoặc hộ kinh doanh nào. Bấm nút <strong>"+ Thêm công ty / Hộ kinh doanh"</strong> để tạo mới.</span>
+                            }
+                            else
+                            {
+                                <span>Chưa có công ty hoặc hộ kinh doanh nào được phân quyền cho tài khoản này.</span>
+                            }
                         </td>
                     </tr>
                 }

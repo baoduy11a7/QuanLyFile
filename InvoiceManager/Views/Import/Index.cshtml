@@ -19,13 +19,16 @@
                             </span>
                             <h4 class="fw-bold mb-1 text-dark">Tài khoản thuế chưa được chọn hoặc đã bị xóa khỏi hệ thống</h4>
                             <p class="mb-0 text-secondary small">
-                                <i class="bi bi-info-circle me-1"></i> Bạn có thể cào thông tin bất kỳ Mã số thuế nào bên dưới để thêm doanh nghiệp vào hệ thống và bắt đầu lấy hóa đơn ngay tức thì!
+                                <i class="bi bi-info-circle me-1"></i> @(User.IsInRole("Accountant") ? "Bạn có thể cào thông tin bất kỳ Mã số thuế nào bên dưới để thêm doanh nghiệp vào hệ thống và bắt đầu lấy hóa đơn ngay tức thì!" : "Vui lòng chọn công ty / hộ kinh doanh đã được phân quyền để tiếp tục.")
                             </p>
                         </div>
                         <div class="d-flex gap-2 flex-wrap">
-                            <button type="button" class="btn btn-primary btn-sm fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#modalCrawlTaxAccount">
-                                <i class="bi bi-cloud-arrow-down-fill me-1"></i> Cào & Thêm MST ngay
-                            </button>
+                            @if (User.IsInRole("Accountant"))
+                            {
+                                <button type="button" class="btn btn-primary btn-sm fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#modalCrawlTaxAccount">
+                                    <i class="bi bi-cloud-arrow-down-fill me-1"></i> Cào & Thêm MST ngay
+                                </button>
+                            }
                             <a asp-controller="TaxAccount" asp-action="Index" class="btn btn-outline-secondary btn-sm fw-semibold">
                                 <i class="bi bi-buildings me-1"></i> Quản lý công ty
                             </a>
@@ -34,6 +37,8 @@
                 </div>
             </div>
 
+            @if (User.IsInRole("Accountant"))
+            {
             <!-- Card Cào & Thêm trực tiếp ngay trên trang Import -->
             <div class="card shadow-sm border-0 mb-4 bg-white p-4 rounded-3 border">
                 <div class="text-center py-2">
@@ -90,6 +95,7 @@
                     </div>
                 </div>
             </div>
+            }
         }
         else
         {
@@ -108,9 +114,12 @@
                         </div>
 
                         <div class="d-flex gap-2 flex-wrap">
-                            <button type="button" class="btn btn-warning text-dark btn-sm fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#modalCrawlTaxAccount" title="Cào thêm MST mới hoặc kích hoạt lại MST đã xóa">
-                                <i class="bi bi-cloud-arrow-down-fill me-1"></i> Cào & Thêm MST mới
-                            </button>
+                            @if (User.IsInRole("Accountant"))
+                            {
+                                <button type="button" class="btn btn-warning text-dark btn-sm fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#modalCrawlTaxAccount" title="Cào thêm MST mới hoặc kích hoạt lại MST đã xóa">
+                                    <i class="bi bi-cloud-arrow-down-fill me-1"></i> Cào & Thêm MST mới
+                                </button>
+                            }
                             <a asp-controller="TaxAccount" asp-action="Index" class="btn btn-outline-light btn-sm fw-semibold">
                                 <i class="bi bi-repeat me-1"></i> Đổi công ty
                             </a>
@@ -169,9 +178,12 @@
                                     <div class="col-md-6">
                                         <div class="d-flex justify-content-between align-items-center mb-1">
                                             <label class="form-label fw-bold mb-0">2. Mã số thuế doanh nghiệp:</label>
-                                            <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 fw-semibold" data-bs-toggle="modal" data-bs-target="#modalCrawlTaxAccount" title="Cào thông tin hoặc thêm MST khác">
-                                                <i class="bi bi-cloud-arrow-down-fill me-1"></i> Cào / Đổi MST
-                                            </button>
+                                            @if (User.IsInRole("Accountant"))
+                                            {
+                                                <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 fw-semibold" data-bs-toggle="modal" data-bs-target="#modalCrawlTaxAccount" title="Cào thông tin hoặc thêm MST khác">
+                                                    <i class="bi bi-cloud-arrow-down-fill me-1"></i> Cào / Đổi MST
+                                                </button>
+                                            }
                                         </div>
                                         <input type="text" id="pageRemoteTaxCode" class="form-control bg-light fw-bold text-primary font-monospace fs-5" 
                                                readonly value="@taxAccount?.TaxCode" placeholder="MST công ty...">
@@ -479,6 +491,8 @@
     </div>
 </div>
 
+@if (User.IsInRole("Accountant"))
+{
 <!-- Modal Cào & Thêm Doanh Nghiệp Trực Tiếp Trên Trang Import -->
 <div class="modal fade" id="modalCrawlTaxAccount" tabindex="-1" aria-labelledby="modalCrawlTaxAccountLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg">
@@ -534,6 +548,7 @@
         </div>
     </div>
 </div>
+}
 
 @section Scripts {
     <script>
