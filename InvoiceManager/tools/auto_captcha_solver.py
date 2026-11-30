@@ -117,6 +117,15 @@ def auto_login(username, password, max_retries=10):
 
         msg = res.get('message', '')
         msg_l = msg.lower()
+
+        # Nếu lỗi là sai mật khẩu, sai tên đăng nhập hoặc tài khoản bị khóa -> dừng ngay lập tức ở lần 1
+        if ('mật khẩu' in msg_l or 'tên đăng nhập' in msg_l or 'khoá' in msg_l or 'khóa' in msg_l or 'không tồn tại' in msg_l):
+            return {
+                'success': False,
+                'message': msg,
+                'attempt': attempt + 1
+            }
+
         is_captcha_fail = ('captcha' in msg_l or 'xác thực' in msg_l or 'tham số không hợp lệ' in msg_l 
                            or 'hết hạn' in msg_l or 'không chính xác' in msg_l or '400' in msg_l)
         if is_captcha_fail:

@@ -527,6 +527,36 @@ namespace InvoiceManager.Controllers
                 return Json(new { success = false, message = "Chưa chọn tài khoản doanh nghiệp làm việc." });
             }
 
+            // 0. Nếu người dùng vừa nhập lại tài khoản/mật khẩu Cổng Thuế ngay trên popup Đồng bộ -> Cập nhật ngay
+            if (!string.IsNullOrWhiteSpace(request?.Password))
+            {
+                var connToUpdate = await _db.RemoteConnections
+                    .FirstOrDefaultAsync(r => r.TaxAccountId == currentAccount.Id && r.ProviderName == "Gdt");
+
+                var cleanUser = !string.IsNullOrWhiteSpace(request.Username) ? request.Username.Trim() : currentAccount.TaxCode;
+                if (connToUpdate == null)
+                {
+                    connToUpdate = new RemoteConnection
+                    {
+                        TaxAccountId = currentAccount.Id,
+                        ProviderName = "Gdt",
+                        Username = cleanUser,
+                        RememberPassword = true,
+                        CreatedAt = DateTime.UtcNow
+                    };
+                    _db.RemoteConnections.Add(connToUpdate);
+                }
+
+                connToUpdate.Username = cleanUser;
+                connToUpdate.RememberPassword = true;
+                connToUpdate.EncryptedPassword = _credentialProtector.Protect(request.Password.Trim());
+                connToUpdate.UpdatedAt = DateTime.UtcNow;
+                await _db.SaveChangesAsync();
+
+                GdtPortalProvider.InvalidateCachedToken(currentAccount.TaxCode, currentAccount.Id);
+                GdtPortalProvider.InvalidateCachedToken(cleanUser, currentAccount.Id);
+            }
+
             // 1. Kiểm tra Token còn hạn trong cache hoặc Password đã lưu
             var activeToken = GdtPortalProvider.GetCachedToken(currentAccount.TaxCode, currentAccount.Id);
             bool hasValidToken = !string.IsNullOrWhiteSpace(activeToken) && !GdtPortalProvider.IsJwtExpired(activeToken);
@@ -1152,6 +1182,10 @@ namespace InvoiceManager.Controllers
 
             await _db.SaveChangesAsync();
 
+            // Xóa token cũ trong cache để lần đồng bộ kế tiếp đăng nhập lại bằng mật khẩu mới
+            GdtPortalProvider.InvalidateCachedToken(currentAccount.TaxCode, currentAccount.Id);
+            GdtPortalProvider.InvalidateCachedToken(conn.Username, currentAccount.Id);
+
             await _auditLogService.LogActionAsync("SaveGovConfig", "Gdt",
                 $"Đã lưu thông tin kết nối Cổng Tổng cục Thuế cho {currentAccount.CompanyName}.", currentAccount.Id);
 
@@ -1179,6 +1213,8 @@ namespace InvoiceManager.Controllers
         public string? ToDate { get; set; }
         public string? InvoiceType { get; set; } = "All";
         public string? CategoryType { get; set; } = "All";
+        public string? Username { get; set; }
+        public string? Password { get; set; }
 
         public DateTime GetResolvedFromDate(DateTime fallback)
         {

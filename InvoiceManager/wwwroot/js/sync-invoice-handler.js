@@ -7,6 +7,7 @@
 (function () {
     var syncPollingTimer = null;
     var activeSyncJobId = null;
+    var currentCompanyTaxCode = '';
 
     // Helper: Lấy Antiforgery CSRF Token an toàn
     function getCsrfToken() {
@@ -130,6 +131,8 @@
 
         // Ẩn alert và progress nếu còn dư từ lần trước
         $('#syncModalAlert').addClass('d-none').text('');
+        $('#syncGovAccountReconnectBox').addClass('d-none');
+        $('#syncGovPassword').val('');
         $('#syncLiveProgressBox').addClass('d-none');
         $('#syncLiveSpinner').removeClass('d-none');
         $('#syncLiveSuccessIcon').addClass('d-none');
@@ -168,11 +171,25 @@
                     if (res.companyName) {
                         $('#syncModalCompanyName').text(res.companyName);
                     }
+                    if (res.taxCode) {
+                        currentCompanyTaxCode = res.taxCode;
+                        if (!$('#syncGovUsername').val()) {
+                            $('#syncGovUsername').val(res.taxCode);
+                        }
+                    }
 
                     var items = res.data || [];
                     if (items.length === 0) {
                         $('#tbodySyncHistory').html('<tr><td colspan="7" class="text-center py-4 text-muted">Không có dữ liệu</td></tr>');
                         return;
+                    }
+
+                    // Nếu lần đồng bộ gần nhất bị thất bại do lỗi đăng nhập/mật khẩu -> Tự động mở sẵn khung nhập lại tài khoản GOV
+                    if (!silent && items.length > 0 && items[0].status !== 'Thành công') {
+                        var lastDesc = (items[0].description || '').toLowerCase();
+                        if (lastDesc.indexOf('đăng nhập') >= 0 || lastDesc.indexOf('mật khẩu') >= 0 || lastDesc.indexOf('khoá') >= 0 || lastDesc.indexOf('khóa') >= 0 || lastDesc.indexOf('xác thực') >= 0) {
+                            showSyncGovReconnectBox(items[0].description, false);
+                        }
                     }
 
                     var html = '';
@@ -252,11 +269,16 @@
             $('#syncLiveStatsText').text('Khởi chạy tiến trình đồng bộ ngầm...');
             $('#syncModalAlert').addClass('d-none').text('');
 
+            var reconnectUser = ($('#syncGovUsername').val() || '').trim();
+            var reconnectPass = ($('#syncGovPassword').val() || '').trim();
+
             var payload = {
                 FromDate: fromDate,
                 ToDate: toDate,
                 InvoiceType: direction,
-                CategoryType: category
+                CategoryType: category,
+                Username: reconnectUser || currentCompanyTaxCode,
+                Password: reconnectPass
             };
 
             var csrfToken = getCsrfToken();
@@ -275,18 +297,22 @@
                     if (res.needSetup) {
                         resetSyncButtons();
                         $('#syncLiveProgressBox').addClass('d-none');
-                        promptForInitialPassword(res.message);
+                        showSyncGovReconnectBox(res.message || 'Doanh nghiệp chưa cấu hình mật khẩu Cổng Thuế. Vui lòng nhập mật khẩu để kết nối và đồng bộ.', true);
                         return;
                     }
 
                     if (res.success && res.jobId) {
+                        $('#syncGovAccountReconnectBox').addClass('d-none');
+                        $('#syncGovPassword').val('');
                         activeSyncJobId = res.jobId;
                         startSyncPolling(res.jobId);
                     } else {
                         resetSyncButtons();
                         $('#syncLiveProgressBox').addClass('d-none');
+                        var failMsg = res.message || 'Lỗi khi khởi chạy đồng bộ hóa đơn.';
                         $('#syncModalAlert').removeClass('d-none alert-success').addClass('alert-danger')
-                            .html('<i class="bi bi-exclamation-circle me-1"></i> ' + (res.message || 'Lỗi khi khởi chạy đồng bộ hóa đơn.'));
+                            .html('<i class="bi bi-exclamation-circle me-1"></i> ' + failMsg);
+                        showSyncGovReconnectBox(failMsg, true);
                     }
                 },
                 error: function (xhr) {
@@ -334,15 +360,16 @@
         var finalErr = errMsg || 'Lỗi khi đồng bộ hóa đơn từ Cổng Thuế.';
         $('#syncModalAlert').removeClass('d-none alert-success alert-info')
             .addClass('alert-danger')
-            .html('<div class="d-flex align-items-center gap-2"><i class="bi bi-x-circle-fill fs-5 text-danger"></i><div><strong>Đồng bộ thất bại:</strong> ' + finalErr + '</div></div>');
+            .html('<div class="d-flex align-items-center justify-content-between flex-wrap gap-2">' +
+                '<div class="d-flex align-items-center gap-2"><i class="bi bi-x-circle-fill fs-5 text-danger"></i><div><strong>Đồng bộ thất bại:</strong> ' + finalErr + '</div></div>' +
+                '<button type="button" class="btn btn-sm btn-danger fw-semibold py-0.5 px-2" onclick="showSyncGovReconnectBox(\'\', true)"><i class="bi bi-key-fill me-1"></i>Nhập lại mật khẩu GOV</button>' +
+                '</div>');
 
-        // Cuộn lên đầu modal để người dùng nhìn thấy thông báo ngay
+        // 5. Tự động hiện khung nhập lại kết nối Tài khoản Hóa đơn điện tử GOV để người dùng đăng nhập lại ngay
+        showSyncGovReconnectBox(finalErr, true);
+
+        // Cuộn lên đầu modal để người dùng nhìn thấy thông báo và ô nhập lại mật khẩu ngay
         $('#modalSyncInvoices .modal-body').animate({ scrollTop: 0 }, 200);
-
-        // 5. Bật popup thông báo rõ ràng cho người dùng
-        setTimeout(function () {
-            alert('⚠️ ĐỒNG BỘ THẤT BẠI:\n\n' + finalErr + '\n\nVui lòng kiểm tra lại tài khoản, mật khẩu hoặc kết nối mạng rồi thử lại.');
-        }, 150);
     }
 
     // Theo dõi tiến trình đồng bộ ngầm
@@ -523,12 +550,71 @@
         });
     };
 
-    // Khi công ty chưa từng lưu mật khẩu Cổng Thuế một lần nào
-    function promptForInitialPassword(msg) {
-        var compName = $('#syncModalCompanyName').text() || 'doanh nghiệp';
-        var promptMsg = 'Doanh nghiệp [' + compName + '] chưa lưu mật khẩu Cổng Thuế.\n\nVui lòng nhập mật khẩu Cổng Thuế 1 lần duy nhất để hệ thống lưu và tự động kết nối ngầm vĩnh viễn:';
-        var pass = prompt(promptMsg, '');
-        if (!pass) return;
+    // Hiển thị khung nhập lại kết nối Tài khoản Hóa đơn điện tử (hoadondientu.gdt.gov.vn) ngay trong Modal Đồng bộ
+    window.showSyncGovReconnectBox = function (reasonMsg, autoFocusPass) {
+        if (currentCompanyTaxCode && !$('#syncGovUsername').val()) {
+            $('#syncGovUsername').val(currentCompanyTaxCode);
+        }
+
+        if (reasonMsg) {
+            $('#syncGovReconnectReasonText').html(
+                '<span class="text-danger fw-semibold"><i class="bi bi-exclamation-triangle-fill me-1"></i>' + reasonMsg + '</span><br/>' +
+                '<span>Vui lòng nhập lại Tên đăng nhập và Mật khẩu Cổng Thuế (hoadondientu.gdt.gov.vn) bên dưới để đăng nhập và đồng bộ lại.</span>'
+            );
+        } else {
+            $('#syncGovReconnectReasonText').text('Vui lòng nhập lại Tên đăng nhập và Mật khẩu Cổng Thuế (hoadondientu.gdt.gov.vn) để cập nhật kết nối và đồng bộ hóa đơn.');
+        }
+
+        $('#syncGovAccountReconnectBox').removeClass('d-none');
+
+        if (autoFocusPass) {
+            setTimeout(function () {
+                $('#syncGovPassword').focus().select();
+            }, 150);
+        }
+    };
+
+    window.toggleSyncGovReconnectBox = function () {
+        var box = $('#syncGovAccountReconnectBox');
+        if (box.hasClass('d-none')) {
+            showSyncGovReconnectBox('', true);
+        } else {
+            box.addClass('d-none');
+        }
+    };
+
+    window.toggleSyncGovPassVisibility = function () {
+        var passInput = document.getElementById('syncGovPassword');
+        var icon = document.getElementById('syncGovPassEyeIcon');
+        if (!passInput) return;
+        if (passInput.type === 'password') {
+            passInput.type = 'text';
+            if (icon) {
+                icon.classList.remove('bi-eye');
+                icon.classList.add('bi-eye-slash');
+            }
+        } else {
+            passInput.type = 'password';
+            if (icon) {
+                icon.classList.remove('bi-eye-slash');
+                icon.classList.add('bi-eye');
+            }
+        }
+    };
+
+    // Lưu thông tin kết nối tài khoản Hóa đơn điện tử GOV mới và tự động chạy đồng bộ lại ngay
+    window.saveReconnectGovAndSync = function () {
+        var username = ($('#syncGovUsername').val() || currentCompanyTaxCode || '').trim();
+        var password = ($('#syncGovPassword').val() || '').trim();
+
+        if (!password) {
+            alert('Vui lòng nhập mật khẩu Cổng Thuế (hoadondientu.gdt.gov.vn).');
+            $('#syncGovPassword').focus();
+            return;
+        }
+
+        var btn = $('#btnSaveReconnectAndSync');
+        btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1" role="status"></span> Đang lưu...');
 
         $.ajax({
             url: '/Import/SaveGovConfig',
@@ -536,24 +622,29 @@
             contentType: 'application/json',
             headers: { "RequestVerificationToken": getCsrfToken() },
             data: JSON.stringify({
-                Password: pass
+                Username: username,
+                Password: password
             }),
             success: function (res) {
+                btn.prop('disabled', false).html('<i class="bi bi-arrow-repeat"></i> Lưu & Đồng bộ lại');
                 if (res && res.success) {
-                    alert('Đã lưu mật khẩu Cổng Thuế thành công! Hệ thống sẽ tự động đồng bộ ngay bây giờ.');
+                    $('#syncModalAlert').removeClass('d-none alert-danger').addClass('alert-info')
+                        .html('<i class="bi bi-check-circle-fill me-1"></i> Đã cập nhật tài khoản Cổng Thuế GOV. Đang tiến hành đăng nhập và đồng bộ lại...');
                     executeDirectGovSync();
                 } else {
-                    alert(res.message || 'Lỗi khi lưu mật khẩu Cổng Thuế.');
+                    alert(res.message || 'Lỗi khi lưu thông tin kết nối Cổng Thuế.');
                 }
             },
             error: function () {
-                alert('Lỗi kết nối khi lưu mật khẩu Cổng Thuế.');
+                btn.prop('disabled', false).html('<i class="bi bi-arrow-repeat"></i> Lưu & Đồng bộ lại');
+                alert('Lỗi kết nối máy chủ khi lưu mật khẩu Cổng Thuế.');
             }
         });
-    }
+    };
 
     function resetSyncButtons() {
         $('#btnSubmitSyncGov').prop('disabled', false).html('<i class="bi bi-arrow-repeat me-1"></i> Đồng bộ');
+        $('#btnSaveReconnectAndSync').prop('disabled', false).html('<i class="bi bi-arrow-repeat"></i> Lưu & Đồng bộ lại');
         $('#btnDeleteSyncData').prop('disabled', false);
         $('#btnCancelSync').prop('disabled', false);
     }

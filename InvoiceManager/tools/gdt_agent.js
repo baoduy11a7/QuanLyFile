@@ -186,17 +186,23 @@ async function autoLogin(username, password) {
       }
 
       const msg = (authResult.message || '').trim();
-      const isCaptchaOrParamError = msg.toLowerCase().includes('captcha')
-        || msg.includes('xác thực')
-        || msg.includes('Tham số không hợp lệ')
-        || msg.includes('hết hạn')
-        || msg.includes('không chính xác')
-        || msg.includes('không đúng mã')
+      const msgLower = msg.toLowerCase();
+
+      // Nếu lỗi là sai mật khẩu, sai tên đăng nhập hoặc tài khoản bị khóa -> dừng ngay ở lần 1 để tránh bị khóa tài khoản
+      if (msgLower.includes('mật khẩu') || msgLower.includes('tên đăng nhập') || msgLower.includes('khoá') || msgLower.includes('khóa') || msgLower.includes('không tồn tại')) {
+        console.log(JSON.stringify({ success: false, message: msg, attempt }));
+        return;
+      }
+
+      const isCaptchaOrParamError = msgLower.includes('captcha')
+        || msgLower.includes('mã xác thực')
+        || msgLower.includes('tham số không hợp lệ')
+        || msgLower.includes('hết hạn')
+        || msgLower.includes('không đúng mã')
         || authResult.status === 400;
 
-      // Nếu lỗi là sai mật khẩu hoặc tài khoản bị khóa -> dừng ngay và báo lỗi rõ ràng
-      if (!isCaptchaOrParamError && (msg.includes('mật khẩu') || msg.includes('khoá') || msg.includes('khóa') || msg.includes('tồn tại'))) {
-        console.log(JSON.stringify({ success: false, message: msg, attempt }));
+      if (!isCaptchaOrParamError) {
+        console.log(JSON.stringify({ success: false, message: msg || 'Đăng nhập Cổng Thuế thất bại.', attempt }));
         return;
       }
 

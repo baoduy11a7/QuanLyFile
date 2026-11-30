@@ -13,7 +13,12 @@
                     <h5 class="modal-title fw-bold text-dark mb-1" id="modalSyncInvoicesLabel">Đồng bộ hóa đơn</h5>
                     <p class="text-muted small mb-0">Chọn khoảng thời gian cần đồng bộ từ hệ thống hóa đơn điện tử.</p>
                 </div>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                <div class="d-flex align-items-center gap-2">
+                    <button type="button" class="btn btn-outline-primary btn-sm fw-semibold py-1 px-2.5 d-flex align-items-center gap-1" onclick="toggleSyncGovReconnectBox()" title="Cập nhật lại tài khoản và mật khẩu Cổng Thuế (hoadondientu.gdt.gov.vn)" style="font-size: 0.78rem;">
+                        <i class="bi bi-shield-lock-fill"></i> Tài khoản Cổng Thuế GOV
+                    </button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
             </div>
 
             <!-- Modal Body -->
@@ -21,6 +26,53 @@
                 @Html.AntiForgeryToken()
                 <!-- Alert Box -->
                 <div id="syncModalAlert" class="alert d-none py-2 px-3 small mb-3"></div>
+
+                <!-- Khung nhập lại kết nối Tài khoản Hóa đơn điện tử GOV (Tự động hiện khi đồng bộ thất bại do sai mật khẩu / lỗi đăng nhập) -->
+                <div id="syncGovAccountReconnectBox" class="card border border-2 border-primary-subtle shadow-sm mb-3 d-none" style="background: #f8fbff; border-radius: 10px;">
+                    <div class="card-body p-3">
+                        <div class="d-flex justify-content-between align-items-start mb-2">
+                            <div>
+                                <div class="d-flex align-items-center gap-2 flex-wrap">
+                                    <span class="fw-bold text-dark" style="font-size: 0.92rem;">
+                                        <i class="bi bi-shield-check text-primary me-1"></i> Tài khoản Hóa đơn điện tử (hoadondientu.gdt.gov.vn)
+                                    </span>
+                                    <span class="badge bg-danger" id="syncGovReconnectBadge" style="font-size: 0.7rem;">Cần đăng nhập lại</span>
+                                </div>
+                                <div class="text-muted small mt-1" id="syncGovReconnectReasonText">
+                                    Vui lòng nhập lại Tên đăng nhập và Mật khẩu Cổng Thuế (hoadondientu.gdt.gov.vn) để cập nhật kết nối và đồng bộ hóa đơn.
+                                </div>
+                            </div>
+                            <button type="button" class="btn-close small" style="font-size: 0.7rem;" onclick="$('#syncGovAccountReconnectBox').addClass('d-none')" aria-label="Đóng"></button>
+                        </div>
+
+                        <div class="pt-2 border-top">
+                            <div class="row g-2 align-items-end">
+                                <div class="col-12 col-sm-4">
+                                    <label class="form-label small fw-semibold text-secondary mb-1" for="syncGovUsername">
+                                        Tên đăng nhập HĐĐT <span class="text-danger">(*)</span>
+                                    </label>
+                                    <input type="text" id="syncGovUsername" class="form-control form-control-sm fw-semibold font-monospace" placeholder="Mặc định là MST..." />
+                                </div>
+                                <div class="col-12 col-sm-5">
+                                    <label class="form-label small fw-semibold text-secondary mb-1" for="syncGovPassword">
+                                        Mật khẩu Cổng Thuế <span class="text-danger">(*)</span>
+                                    </label>
+                                    <div class="input-group input-group-sm">
+                                        <input type="password" id="syncGovPassword" class="form-control" placeholder="Nhập lại mật khẩu Cổng Thuế..." onkeydown="if(event.key==='Enter'){event.preventDefault(); saveReconnectGovAndSync();}" />
+                                        <button class="btn btn-outline-secondary" type="button" onclick="toggleSyncGovPassVisibility()" title="Hiện/ẩn mật khẩu">
+                                            <i class="bi bi-eye" id="syncGovPassEyeIcon"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="col-12 col-sm-3 d-grid">
+                                    <button type="button" class="btn btn-primary btn-sm fw-semibold py-1.5 d-flex align-items-center justify-content-center gap-1" id="btnSaveReconnectAndSync" onclick="saveReconnectGovAndSync()">
+                                        <i class="bi bi-arrow-repeat"></i> Lưu & Đồng bộ lại
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
 
                 <!-- 1. Nhóm: Chọn đồng bộ hóa đơn mua vào / bán ra -->
                 <div class="mb-3">

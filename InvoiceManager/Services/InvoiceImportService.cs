@@ -67,12 +67,35 @@ namespace InvoiceManager.Services
                 // 1. Lưu file XML gốc vào thư mục an toàn
                 var savedFilePath = await SaveRawFileAsync(ms, taxAccountId, fileName);
 
-                // Lưu file PDF gốc nếu được truyền vào dưới dạng mảng byte
+                // 1b. Tự động tải file PDF bản thể hiện gốc từ Nhà cung cấp HĐĐT nếu người dùng chỉ tải lên file XML
+                bool isVendorDirectPdf = false;
+                if (rawPdfBytes == null || rawPdfBytes.Length == 0)
+                {
+                    try
+                    {
+                        var fetchedVendorPdf = await InvoiceManager.Services.Providers.Gdt.GdtPortalProvider.TryDownloadVendorPdfFromXmlAsync(ms.ToArray());
+                        if (fetchedVendorPdf != null &&
+                            InvoiceManager.Services.Providers.Gdt.GdtPortalProvider.IsValidPdfSignature(fetchedVendorPdf) &&
+                            fetchedVendorPdf.Length > 3500)
+                        {
+                            rawPdfBytes = fetchedVendorPdf;
+                            isVendorDirectPdf = true;
+                        }
+                    }
+                    catch (Exception exVendor)
+                    {
+                        _logger.LogDebug(exVendor, "Không thể tải tự động PDF nhà cung cấp cho file XML: {FileName}", fileName);
+                    }
+                }
+
+                // Lưu file PDF gốc nếu được truyền vào hoặc vừa tải được từ Nhà cung cấp
                 if (rawPdfBytes != null && rawPdfBytes.Length > 0 && string.IsNullOrEmpty(rawPdfPath))
                 {
                     try
                     {
-                        var pdfName = Path.ChangeExtension(fileName, ".pdf");
+                        var pdfName = isVendorDirectPdf
+                            ? $"HD_{parseResult.InvoiceSymbol}_{parseResult.InvoiceNumber}_GocNCC.pdf"
+                            : Path.ChangeExtension(fileName, ".pdf");
                         using var pdfMs = new MemoryStream(rawPdfBytes);
                         rawPdfPath = await SaveRawFileAsync(pdfMs, taxAccountId, pdfName);
                     }
@@ -106,6 +129,7 @@ namespace InvoiceManager.Services
                 // 2. Kiểm tra tính idempotent (tránh trùng lặp theo khóa nghiệp vụ bao gồm cả dạng 6 và 7 ký tự)
                 var existing = await _db.Invoices
                     .Include(i => i.Details)
+                    .Include(i => i.Files)
                     .FirstOrDefaultAsync(i => i.TaxAccountId == taxAccountId 
                                            && i.InvoiceType == invoiceType 
                                            && i.SellerTaxCode == parseResult.SellerTaxCode 
@@ -171,10 +195,34 @@ namespace InvoiceManager.Services
                         existing.SourceProvider = "TCT-Standard";
                     }
 
-                    // Nếu hóa đơn đã có nhưng chưa có file PDF gốc, cập nhật ngay file PDF mới
-                    if (string.IsNullOrEmpty(existing.RawPdfPath) && !string.IsNullOrEmpty(rawPdfPath))
+                    // Nếu hóa đơn đã có nhưng chưa có file PDF gốc (hoặc mới có bản PDF nhà cung cấp chuẩn), cập nhật ngay file PDF mới
+                    if (!string.IsNullOrEmpty(rawPdfPath) && (string.IsNullOrEmpty(existing.RawPdfPath) || isVendorDirectPdf))
                     {
                         existing.RawPdfPath = rawPdfPath;
+                    }
+
+                    if (rawPdfBytes != null && rawPdfBytes.Length > 0 && !string.IsNullOrEmpty(rawPdfPath))
+                    {
+                        var pdfHash = ComputeSha256(rawPdfBytes);
+                        if (!existing.Files.Any(f => f.Sha256Hash == pdfHash))
+                        {
+                            existing.Files.Add(new InvoiceFile
+                            {
+                                TaxAccountId = taxAccountId,
+                                OriginalFileName = isVendorDirectPdf
+                                    ? $"HD_{existing.InvoiceSymbol}_{existing.InvoiceNumber}_GocNCC.pdf"
+                                    : Path.ChangeExtension(Path.GetFileName(fileName), ".pdf"),
+                                StoredFileName = Path.GetFileName(rawPdfPath),
+                                FileExtension = ".pdf",
+                                ContentType = "application/pdf",
+                                FileSizeBytes = rawPdfBytes.Length,
+                                FilePath = rawPdfPath,
+                                Source = isVendorDirectPdf ? "Supplier-DirectPdf" : "ImportPdf",
+                                DownloadedAt = DateTime.Now,
+                                Sha256Hash = pdfHash,
+                                Status = "Valid"
+                            });
+                        }
                     }
 
                     await _db.SaveChangesAsync();
@@ -280,13 +328,15 @@ namespace InvoiceManager.Services
                     invoice.Files.Add(new InvoiceFile
                     {
                         TaxAccountId = taxAccountId,
-                        OriginalFileName = Path.ChangeExtension(Path.GetFileName(fileName), ".pdf"),
+                        OriginalFileName = isVendorDirectPdf
+                            ? $"HD_{invoice.InvoiceSymbol}_{invoice.InvoiceNumber}_GocNCC.pdf"
+                            : Path.ChangeExtension(Path.GetFileName(fileName), ".pdf"),
                         StoredFileName = Path.GetFileName(rawPdfPath),
                         FileExtension = ".pdf",
                         ContentType = "application/pdf",
                         FileSizeBytes = rawPdfBytes.Length,
                         FilePath = rawPdfPath,
-                        Source = "ImportPdf",
+                        Source = isVendorDirectPdf ? "Supplier-DirectPdf" : "ImportPdf",
                         DownloadedAt = DateTime.Now,
                         Sha256Hash = ComputeSha256(rawPdfBytes),
                         Status = "Valid"

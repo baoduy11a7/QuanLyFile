@@ -117,8 +117,15 @@ namespace InvoiceManager.Services.Parsers
                         if (string.IsNullOrEmpty(dlieu)) continue;
 
                         if (ttruong.Contains("Mã số bí mật", StringComparison.OrdinalIgnoreCase) ||
+                            ttruong.Contains("MaSoBiMat", StringComparison.OrdinalIgnoreCase) ||
                             ttruong.Contains("Mã tra cứu", StringComparison.OrdinalIgnoreCase) ||
+                            ttruong.Contains("MaTraCuu", StringComparison.OrdinalIgnoreCase) ||
                             ttruong.Contains("Mã bảo mật", StringComparison.OrdinalIgnoreCase) ||
+                            ttruong.Contains("QuanLy_SoBaoMat", StringComparison.OrdinalIgnoreCase) ||
+                            ttruong.Contains("TransactionID", StringComparison.OrdinalIgnoreCase) ||
+                            ttruong.Equals("MNHDon", StringComparison.OrdinalIgnoreCase) ||
+                            ttruong.Equals("FKey", StringComparison.OrdinalIgnoreCase) ||
+                            ttruong.Equals("LookupCode", StringComparison.OrdinalIgnoreCase) ||
                             ttruong.Contains("Key tra cứu", StringComparison.OrdinalIgnoreCase))
                         {
                             result.LookupCode = dlieu;
@@ -279,9 +286,11 @@ namespace InvoiceManager.Services.Parsers
                 ValidateInvoiceData(result);
 
                 // Đảm bảo LookupUrl và LookupCode luôn được thiết lập chính xác
+                var msttcgp = GetElementValue(ttChung, "MSTTCGP") ?? GetElementValue(root, "MSTTCGP");
+                var qrUrl = GetElementValue(root, "DLQRCode");
                 if (string.IsNullOrWhiteSpace(result.LookupUrl))
                 {
-                    result.LookupUrl = ResolveLookupUrl(null, result.SellerTaxCode, result.SellerWebsite, null);
+                    result.LookupUrl = ResolveLookupUrl(msttcgp, result.SellerTaxCode, result.SellerWebsite, qrUrl);
                 }
                 if (string.IsNullOrWhiteSpace(result.LookupCode))
                 {
@@ -442,16 +451,24 @@ namespace InvoiceManager.Services.Parsers
             if (gp == "0104128565" || stc == "0104128565")
                 return "https://portal.einvoice.fpt.com.vn";
 
-            // CyberBill
+            // VinInvoice (CÔNG TY CP GIẢI PHÁP HÓA ĐƠN ĐIỆN TỬ VININVOICE)
             if (gp == "0109282176" || stc == "0109282176")
-                return "https://tracuu.cyberbill.vn";
+                return "https://tracuu.vininvoice.vn";
 
-            // EasyInvoice (Softdreams)
+            // VietInvoice / ICORP (CÔNG TY CỔ PHẦN ICORP)
+            if (gp == "0106870211" || stc == "0106870211")
+                return "https://tracuuhoadon.vietinvoice.vn";
+
+            // EasyInvoice (Softdreams) / Visnam Vin-HOADON
             if (gp == "0401486901" || stc == "0401486901")
+                return "https://tracuu.vin-hoadon.com";
+            if (gp == "0105987432" || stc == "0105987432")
                 return "https://tracuu.easyinvoice.vn/";
 
-            // Thái Sơn E-Invoice
+            // Thái Sơn E-Invoice / TS24
             if (gp == "0309478306" || stc == "0309478306")
+                return "https://tracuu.xuathoadon.vn";
+            if (gp == "0101300842" || stc == "0101300842")
                 return "https://einvoice.vn/tra-cuu";
 
             // Mobifone
@@ -461,6 +478,30 @@ namespace InvoiceManager.Services.Parsers
             // VNPAY
             if (gp == "0102182292" || stc == "0102182292")
                 return "https://vnpayinvoice.vn/tra-cuu";
+
+            // EFY iHoaDon
+            if (gp == "0102519041" || stc == "0102519041")
+                return "https://ihoadon.vn/tra-cuu";
+
+            // M-Invoice
+            if (gp == "0106026495" || stc == "0106026495")
+                return "https://tracuuhoadon.minvoice.com.vn";
+
+            // FAST e-Invoice
+            if (gp == "0100727825" || stc == "0100727825")
+                return "https://einvoice.fast.com.vn";
+
+            // Mắt Bão (MIFI)
+            if (gp == "0302712571" || stc == "0302712571")
+                return "https://matbao.in/tra-cuu-hoa-don/";
+
+            // Hilo Invoice
+            if (gp == "0106713804" || stc == "0106713804")
+                return "https://tracuuhoadon78.hilo.com.vn";
+
+            // CyberBill / XCyber
+            if (gp == "0106339563" || stc == "0106339563")
+                return "https://tracuuhoadon1.xcyber.vn";
 
             if (!string.IsNullOrWhiteSpace(sellerWebsite))
             {

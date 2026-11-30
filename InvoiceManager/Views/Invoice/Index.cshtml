@@ -1338,8 +1338,6 @@
 
                         <th style="width: 80px;" class="text-end">Tỷ giá</th>
 
-                        <th style="width: 110px;" class="text-center">Biển số xe</th>
-
                         <th style="min-width: 240px;">Ghi chú: Hóa đơn thay thế, điều chỉnh, bị thay thế, bị điều chỉnh</th>
 
                         <th style="width: 120px;" class="text-center">Xem hóa đơn</th>
@@ -1575,8 +1573,6 @@
 
                                     <td class="text-end font-monospace">@(inv.ExchangeRate > 0 ? inv.ExchangeRate.ToString("N0") : "1")</td>
 
-                                    <td class="text-center">@(string.IsNullOrEmpty(inv.VehicleNumber) ? "-" : inv.VehicleNumber)</td>
-
                                     <td>
                                         <div class="small text-muted text-wrap" style="max-width: 240px;">@(string.IsNullOrEmpty(inv.ReplacedOrAdjustedNote) ? "-" : inv.ReplacedOrAdjustedNote)</div>
                                     </td>
@@ -1614,7 +1610,7 @@
 
                         <tr>
 
-                            <td colspan="43" class="text-muted py-4 px-3 text-center">
+                            <td colspan="42" class="text-muted py-4 px-3 text-center">
 
                                 Không có dữ liệu mặt hàng nào phù hợp với bộ lọc hiện tại.
 
