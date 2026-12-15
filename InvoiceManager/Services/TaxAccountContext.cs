@@ -163,21 +163,7 @@ namespace InvoiceManager.Services
             var context = HttpContext;
             var userId = context?.User?.FindFirstValue(ClaimTypes.NameIdentifier);
 
-            // 1. Nếu là Admin: chỉ xem công ty/hộ kinh doanh duy nhất của mình
-            if (context?.User?.IsInRole("Admin") == true && !string.IsNullOrEmpty(userId))
-            {
-                var ownCompany = await _db.UserTaxAccounts
-                    .AsNoTracking()
-                    .Where(u => u.UserId == userId && u.TaxAccount != null && u.TaxAccount.IsActive)
-                    .OrderByDescending(u => u.IsDefault)
-                    .ThenByDescending(u => u.AssignedAt)
-                    .Select(u => u.TaxAccount!)
-                    .FirstOrDefaultAsync();
-
-                return ownCompany != null ? new List<TaxAccount> { ownCompany } : new List<TaxAccount>();
-            }
-
-            // 2. Kế toán (Accountant) hoặc mặc định: xem tất cả công ty đang hoạt động, lọc trùng theo TaxCode
+            // Cả Admin, Kế toán (Accountant) và người dùng đều được lưu và hiển thị tất cả các công ty & hộ kinh doanh đang hoạt động để tiện chuyển đổi ở đây
             var allActive = await _db.TaxAccounts
                 .AsNoTracking()
                 .Where(t => t.IsActive)
@@ -197,23 +183,8 @@ namespace InvoiceManager.Services
 
         public async Task<bool> HasAccessToTaxAccountAsync(int taxAccountId)
         {
-            var context = HttpContext;
-            var userId = context?.User?.FindFirstValue(ClaimTypes.NameIdentifier);
-
-            if (context?.User?.IsInRole("Admin") == true && !string.IsNullOrEmpty(userId))
-            {
-                var ownCompanyId = await _db.UserTaxAccounts
-                    .AsNoTracking()
-                    .Where(u => u.UserId == userId && u.TaxAccount != null && u.TaxAccount.IsActive)
-                    .OrderByDescending(u => u.IsDefault)
-                    .ThenByDescending(u => u.AssignedAt)
-                    .Select(u => (int?)u.TaxAccountId)
-                    .FirstOrDefaultAsync();
-
-                return ownCompanyId.HasValue && ownCompanyId.Value == taxAccountId;
-            }
-
-            return await _db.TaxAccounts.AnyAsync(t => t.Id == taxAccountId && t.IsActive);
+            if (taxAccountId <= 0) return false;
+            return await _db.TaxAccounts.AsNoTracking().AnyAsync(t => t.Id == taxAccountId && t.IsActive);
         }
     }
 }

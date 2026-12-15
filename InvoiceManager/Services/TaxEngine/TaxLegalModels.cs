@@ -110,3 +110,4 @@ namespace InvoiceManager.Services.TaxEngine
         public List<TaxRuleValidationResult> ValidationResults { get; set; } = new();
     }
 }
+

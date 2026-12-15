@@ -298,27 +298,34 @@ namespace InvoiceManager.Services.Providers.Gdt
         {
             try
             {
-                var scriptPath = Path.Combine(Directory.GetCurrentDirectory(), "tools", "gdt_agent.js");
-                if (!File.Exists(scriptPath))
+                var candidatePaths = new[]
                 {
-                    scriptPath = Path.Combine(AppContext.BaseDirectory, "tools", "gdt_agent.js");
-                }
-                if (!File.Exists(scriptPath))
-                {
-                    scriptPath = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "tools", "gdt_agent.js");
-                }
-                if (!File.Exists(scriptPath))
+                    Path.Combine(Directory.GetCurrentDirectory(), "InvoiceManager", "tools", "gdt_agent.js"),
+                    Path.Combine(Directory.GetCurrentDirectory(), "tools", "gdt_agent.js"),
+                    Path.Combine(AppContext.BaseDirectory, "tools", "gdt_agent.js"),
+                    Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "InvoiceManager", "tools", "gdt_agent.js"),
+                    Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "tools", "gdt_agent.js")
+                };
+
+                var scriptPath = candidatePaths.FirstOrDefault(File.Exists);
+                if (string.IsNullOrEmpty(scriptPath))
                 {
                     var parentDir = Directory.GetParent(Directory.GetCurrentDirectory())?.FullName;
                     if (!string.IsNullOrEmpty(parentDir))
                     {
-                        scriptPath = Path.Combine(parentDir, "tools", "gdt_agent.js");
+                        var parentCandidate = Path.Combine(parentDir, "InvoiceManager", "tools", "gdt_agent.js");
+                        if (File.Exists(parentCandidate)) scriptPath = parentCandidate;
+                        else
+                        {
+                            parentCandidate = Path.Combine(parentDir, "tools", "gdt_agent.js");
+                            if (File.Exists(parentCandidate)) scriptPath = parentCandidate;
+                        }
                     }
                 }
 
-                if (!File.Exists(scriptPath))
+                if (string.IsNullOrEmpty(scriptPath) || !File.Exists(scriptPath))
                 {
-                    _logger.LogWarning("Không tìm thấy gdt_agent.js tại: {Path}", scriptPath);
+                    _logger.LogWarning("Không tìm thấy gdt_agent.js");
                     return null;
                 }
 
@@ -326,6 +333,7 @@ namespace InvoiceManager.Services.Providers.Gdt
                 {
                     FileName = "node",
                     Arguments = $"\"{scriptPath}\" {args}",
+                    WorkingDirectory = Path.GetDirectoryName(scriptPath),
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
@@ -367,23 +375,34 @@ namespace InvoiceManager.Services.Providers.Gdt
         {
             try
             {
-                var scriptPath = Path.Combine(Directory.GetCurrentDirectory(), "tools", "auto_captcha_solver.py");
-                if (!File.Exists(scriptPath))
+                var candidatePaths = new[]
                 {
-                    scriptPath = Path.Combine(AppContext.BaseDirectory, "tools", "auto_captcha_solver.py");
-                }
-                if (!File.Exists(scriptPath))
+                    Path.Combine(Directory.GetCurrentDirectory(), "InvoiceManager", "tools", "auto_captcha_solver.py"),
+                    Path.Combine(Directory.GetCurrentDirectory(), "tools", "auto_captcha_solver.py"),
+                    Path.Combine(AppContext.BaseDirectory, "tools", "auto_captcha_solver.py"),
+                    Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "InvoiceManager", "tools", "auto_captcha_solver.py"),
+                    Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "tools", "auto_captcha_solver.py")
+                };
+
+                var scriptPath = candidatePaths.FirstOrDefault(File.Exists);
+                if (string.IsNullOrEmpty(scriptPath))
                 {
                     var parentDir = Directory.GetParent(Directory.GetCurrentDirectory())?.FullName;
                     if (!string.IsNullOrEmpty(parentDir))
                     {
-                        scriptPath = Path.Combine(parentDir, "tools", "auto_captcha_solver.py");
+                        var parentCandidate = Path.Combine(parentDir, "InvoiceManager", "tools", "auto_captcha_solver.py");
+                        if (File.Exists(parentCandidate)) scriptPath = parentCandidate;
+                        else
+                        {
+                            parentCandidate = Path.Combine(parentDir, "tools", "auto_captcha_solver.py");
+                            if (File.Exists(parentCandidate)) scriptPath = parentCandidate;
+                        }
                     }
                 }
 
-                if (!File.Exists(scriptPath))
+                if (string.IsNullOrEmpty(scriptPath) || !File.Exists(scriptPath))
                 {
-                    _logger.LogWarning("Không tìm thấy auto_captcha_solver.py tại: {Path}", scriptPath);
+                    _logger.LogWarning("Không tìm thấy auto_captcha_solver.py");
                     return null;
                 }
 
@@ -391,6 +410,7 @@ namespace InvoiceManager.Services.Providers.Gdt
                 {
                     FileName = "python",
                     Arguments = $"\"{scriptPath}\" {args}",
+                    WorkingDirectory = Path.GetDirectoryName(scriptPath),
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
@@ -1673,14 +1693,14 @@ namespace InvoiceManager.Services.Providers.Gdt
             }
 
             // 1b. Ưu tiên hàng đầu: Tải trực tiếp file PDF bản thể hiện gốc từ hệ thống Nhà cung cấp HĐĐT
-            // (Viettel SInvoice, MISA meInvoice, Visnam Vin-HOADON, TS24 XuatHoaDon...) thông qua thông tin tra cứu trong XML
-            if (result.PdfFile == null && result.XmlFile != null && result.XmlFile.Content.Length > 0)
+            // (Viettel SInvoice, MISA meInvoice, Visnam Vin-HOADON, TS24 XuatHoaDon, VinInvoice, VietInvoice...) thông qua thông tin tra cứu trong XML
+            if (result.XmlFile != null && result.XmlFile.Content.Length > 0)
             {
                 var vendorPdf = await TryDownloadVendorPdfFromXmlAsync(result.XmlFile.Content, ct);
                 if (vendorPdf != null && IsValidPdfSignature(vendorPdf) && vendorPdf.Length > 3500)
                 {
                     var normNum = long.TryParse(shdonPrimary, out var nv) ? nv.ToString("D7") : inv.InvoiceNumber;
-                    result.Files.Add(new DownloadedInvoiceFile
+                    result.Files.Insert(0, new DownloadedInvoiceFile
                     {
                         FileName = $"HD_{khmshdon}{khhdon}_{normNum}_GocNCC.pdf",
                         FileExtension = ".pdf",
@@ -1883,6 +1903,10 @@ namespace InvoiceManager.Services.Providers.Gdt
                 string? dlhdonId = null;
                 var mId = System.Text.RegularExpressions.Regex.Match(xmlText, @"<DLHDon\s+Id=""([^""]+)""", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                 if (mId.Success) dlhdonId = mId.Groups[1].Value.Trim();
+
+                string? mccqt = null;
+                var mCqt = System.Text.RegularExpressions.Regex.Match(xmlText, @"<MCCQT[^>]*>\s*([^<\s]+)\s*</MCCQT>", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (mCqt.Success) mccqt = mCqt.Groups[1].Value.Trim();
 
                 var ttinMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 foreach (System.Text.RegularExpressions.Match mTtin in System.Text.RegularExpressions.Regex.Matches(xmlText, @"<TTin>([\s\S]*?)</TTin>", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
@@ -2094,6 +2118,195 @@ namespace InvoiceManager.Services.Providers.Gdt
                                 {
                                     return bytes;
                                 }
+                            }
+                        }
+                        catch { }
+                    }
+                }
+
+                // =========================================================================
+                // 5. VININVOICE (MSTTCGP: 0109282176 - tracuu.vininvoice.vn)
+                // Trường XML: <MCCQT>...</MCCQT>
+                // =========================================================================
+                if (!string.IsNullOrEmpty(mccqt) &&
+                    (string.Equals(msttcgp, "0109282176", StringComparison.OrdinalIgnoreCase) ||
+                     xmlText.Contains("vininvoice.vn", StringComparison.OrdinalIgnoreCase)))
+                {
+                    var vinInvoiceUrl = $"https://tracuu.vininvoice.vn/erp/rest/s1/iam-entry/invoices/{Uri.EscapeDataString(mccqt)}/pdf";
+                    try
+                    {
+                        var resp = await httpClient.GetAsync(vinInvoiceUrl, ct);
+                        if (resp.IsSuccessStatusCode)
+                        {
+                            var bytes = await resp.Content.ReadAsByteArrayAsync(ct);
+                            if (IsValidPdfSignature(bytes) && bytes.Length > 3500)
+                            {
+                                return bytes;
+                            }
+                        }
+                    }
+                    catch { }
+                }
+
+                // =========================================================================
+                // 6. VIETINVOICE / ICORP (MSTTCGP: 0106870211 - tracuuhoadon.vietinvoice.vn)
+                // Trường XML: <TTruong>Mã tra cứu</TTruong> / <TTruong>LookupCode</TTruong>
+                // =========================================================================
+                string? vietInvoiceLookupCode = null;
+                if (ttinMap.TryGetValue("Mã tra cứu", out var vi1)) vietInvoiceLookupCode = vi1;
+                else if (ttinMap.TryGetValue("MaTraCuu", out var vi2)) vietInvoiceLookupCode = vi2;
+                else if (ttinMap.TryGetValue("LookupCode", out var vi3)) vietInvoiceLookupCode = vi3;
+
+                if (!string.IsNullOrWhiteSpace(vietInvoiceLookupCode) &&
+                    (string.Equals(msttcgp, "0106870211", StringComparison.OrdinalIgnoreCase) ||
+                     xmlText.Contains("vietinvoice.vn", StringComparison.OrdinalIgnoreCase) ||
+                     vietInvoiceLookupCode.Length == 12))
+                {
+                    try
+                    {
+                        var exportApiUrl = $"https://hoadondientu.vietinvoice.vn/api/v1/misc/export-by-lookup-code?lookupCode={Uri.EscapeDataString(vietInvoiceLookupCode)}&typeWebsite=1";
+                        using var req = new HttpRequestMessage(HttpMethod.Get, exportApiUrl);
+                        req.Headers.TryAddWithoutValidation("x-domain", "tracuuhoadon.vietinvoice.vn");
+                        var exportResp = await httpClient.SendAsync(req, ct);
+                        if (exportResp.IsSuccessStatusCode)
+                        {
+                            var exportJson = await exportResp.Content.ReadAsStringAsync(ct);
+                            using var doc = JsonDocument.Parse(exportJson);
+                            if (doc.RootElement.TryGetProperty("fileURL", out var fileUrlElem) && fileUrlElem.ValueKind == JsonValueKind.String)
+                            {
+                                var fileUrl = fileUrlElem.GetString();
+                                if (!string.IsNullOrWhiteSpace(fileUrl))
+                                {
+                                    if (!fileUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        fileUrl = "https://hoadondientu.vietinvoice.vn" + fileUrl;
+                                    }
+                                    var pdfResp = await httpClient.GetAsync(fileUrl, ct);
+                                    if (pdfResp.IsSuccessStatusCode)
+                                    {
+                                        var bytes = await pdfResp.Content.ReadAsByteArrayAsync(ct);
+                                        if (IsValidPdfSignature(bytes) && bytes.Length > 3500)
+                                        {
+                                            return bytes;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+                }
+
+                // =========================================================================
+                // 7. XCYBER / CYBERBILL (tracuuhoadon1.xcyber.vn / tracuuhoadon2.xcyber.vn)
+                // Trường XML: <TTruong>Mã tra cứu</TTruong> hoặc <TTruong>MaSoBiMat</TTruong> + <NBan><MST>
+                // =========================================================================
+                string? xcyberCode = vietInvoiceLookupCode ?? viettelSecret;
+                if (!string.IsNullOrWhiteSpace(xcyberCode) && !string.IsNullOrWhiteSpace(sellerTaxCode) &&
+                    (string.Equals(msttcgp, "0106870211", StringComparison.OrdinalIgnoreCase) ||
+                     xmlText.Contains("xcyber.vn", StringComparison.OrdinalIgnoreCase) ||
+                     xmlText.Contains("cyberbill.vn", StringComparison.OrdinalIgnoreCase) ||
+                     xmlText.Contains("cyberlotus.com", StringComparison.OrdinalIgnoreCase)))
+                {
+                    string[] xcyberBackends = { "https://bill1app.xcyber.vn", "https://bill2app.xcyber.vn" };
+                    foreach (var backend in xcyberBackends)
+                    {
+                        try
+                        {
+                            var defResp = await httpClient.GetAsync($"{backend}/api/services/hddt/Captcha/GetDefault", ct);
+                            if (!defResp.IsSuccessStatusCode) continue;
+
+                            var defJson = await defResp.Content.ReadAsStringAsync(ct);
+                            using var defDoc = JsonDocument.Parse(defJson);
+                            string? defKey = null;
+                            if (defDoc.RootElement.TryGetProperty("result", out var defRes) &&
+                                defRes.ValueKind == JsonValueKind.Object &&
+                                defRes.TryGetProperty("key", out var kElem))
+                            {
+                                defKey = kElem.GetString();
+                            }
+                            if (string.IsNullOrWhiteSpace(defKey)) continue;
+
+                            var dlPayload = JsonSerializer.Serialize(new
+                            {
+                                key = defKey,
+                                doanhNghiep_MST = sellerTaxCode,
+                                maSoBiMat = xcyberCode
+                            });
+                            using var dlContent = new StringContent(dlPayload, Encoding.UTF8, "application/json");
+                            var dlResp = await httpClient.PostAsync($"{backend}/api/services/hddt/TraCuuHoaDon/DownloadPdf", dlContent, ct);
+                            if (!dlResp.IsSuccessStatusCode) continue;
+
+                            var dlRaw = await dlResp.Content.ReadAsByteArrayAsync(ct);
+                            if (IsValidPdfSignature(dlRaw) && dlRaw.Length > 3500) return dlRaw;
+
+                            using var dlDoc = JsonDocument.Parse(Encoding.UTF8.GetString(dlRaw));
+                            if (dlDoc.RootElement.TryGetProperty("result", out var rObj) && rObj.ValueKind == JsonValueKind.Object)
+                            {
+                                if (rObj.TryGetProperty("fileData", out var fd) && fd.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(fd.GetString()))
+                                {
+                                    var b = Convert.FromBase64String(fd.GetString()!.Trim());
+                                    if (IsValidPdfSignature(b) && b.Length > 3500) return b;
+                                }
+                                if (rObj.TryGetProperty("fileToken", out var ft) && ft.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(ft.GetString()))
+                                {
+                                    var fType = rObj.TryGetProperty("fileType", out var fte) && fte.ValueKind == JsonValueKind.String ? fte.GetString() : "application/pdf";
+                                    var fName = rObj.TryGetProperty("fileName", out var fne) && fne.ValueKind == JsonValueKind.String ? fne.GetString() : "invoice.pdf";
+                                    var tempUrl = $"{backend}/File/DownloadTempFile?fileType={Uri.EscapeDataString(fType ?? "application/pdf")}&fileToken={Uri.EscapeDataString(ft.GetString()!)}&fileName={Uri.EscapeDataString(fName ?? "invoice.pdf")}";
+                                    var tempResp = await httpClient.GetAsync(tempUrl, ct);
+                                    if (tempResp.IsSuccessStatusCode)
+                                    {
+                                        var b = await tempResp.Content.ReadAsByteArrayAsync(ct);
+                                        if (IsValidPdfSignature(b) && b.Length > 3500) return b;
+                                    }
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                }
+
+                // =========================================================================
+                // 8. DIRECT PDF / EMBEDDED BASE64 PDF URL IN XML (<TTin> / <DLQRCode>)
+                // Hỗ trợ tự động mọi nhà cung cấp nhúng link tải PDF trực tiếp hoặc Base64 PDF trong XML
+                // =========================================================================
+                foreach (var kv in ttinMap)
+                {
+                    var val = kv.Value;
+                    if (string.IsNullOrWhiteSpace(val)) continue;
+
+                    if (val.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                        val.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (val.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ||
+                            val.Contains("/pdf", StringComparison.OrdinalIgnoreCase) ||
+                            val.Contains("type=pdf", StringComparison.OrdinalIgnoreCase) ||
+                            val.Contains("downloadpdf", StringComparison.OrdinalIgnoreCase) ||
+                            kv.Key.Contains("PDF", StringComparison.OrdinalIgnoreCase))
+                        {
+                            try
+                            {
+                                var directResp = await httpClient.GetAsync(val, ct);
+                                if (directResp.IsSuccessStatusCode)
+                                {
+                                    var b = await directResp.Content.ReadAsByteArrayAsync(ct);
+                                    if (IsValidPdfSignature(b) && b.Length > 3500)
+                                    {
+                                        return b;
+                                    }
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+                    else if (val.StartsWith("JVBERi0", StringComparison.Ordinal) && val.Length > 4000)
+                    {
+                        try
+                        {
+                            var b = Convert.FromBase64String(val);
+                            if (IsValidPdfSignature(b) && b.Length > 3500)
+                            {
+                                return b;
                             }
                         }
                         catch { }

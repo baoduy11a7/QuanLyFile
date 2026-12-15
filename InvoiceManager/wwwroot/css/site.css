@@ -24,3 +24,54 @@ body {
   outline: none !important;
   box-shadow: none !important;
 }
+
+/* Hỗ trợ màu subtle và emphasis cho toàn bộ badge và text trong hệ thống */
+.bg-warning-subtle {
+  background-color: #fef3c7 !important;
+}
+.text-warning-emphasis, .badge.text-warning-emphasis, .badge.text-warning {
+  color: #92400e !important;
+}
+.border-warning-subtle {
+  border-color: #fcd34d !important;
+}
+
+.bg-success-subtle {
+  background-color: #ecfdf5 !important;
+}
+.text-success-emphasis, .badge.text-success-emphasis, .badge.text-success {
+  color: #065f46 !important;
+}
+.border-success-subtle {
+  border-color: #a7f3d0 !important;
+}
+
+.bg-primary-subtle {
+  background-color: #eff6ff !important;
+}
+.text-primary-emphasis, .badge.text-primary-emphasis, .badge.text-primary {
+  color: #1e40af !important;
+}
+.border-primary-subtle {
+  border-color: #bfdbfe !important;
+}
+
+.bg-info-subtle {
+  background-color: #f0fdfa !important;
+}
+.text-info-emphasis, .badge.text-info-emphasis, .badge.text-info {
+  color: #0f766e !important;
+}
+.border-info-subtle {
+  border-color: #99f6e4 !important;
+}
+
+.bg-danger-subtle {
+  background-color: #fef2f2 !important;
+}
+.text-danger-emphasis, .badge.text-danger-emphasis, .badge.text-danger {
+  color: #991b1b !important;
+}
+.border-danger-subtle {
+  border-color: #fecaca !important;
+}

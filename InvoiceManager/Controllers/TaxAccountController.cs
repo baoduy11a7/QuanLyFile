@@ -120,14 +120,14 @@ namespace InvoiceManager.Controllers
             return RedirectToAction("Index", "Invoice");
         }
 
-        private bool CanManageTaxAccounts() => User?.IsInRole("Accountant") == true;
+        private bool IsRestrictedAdmin() => false;
 
         [HttpGet]
         public IActionResult Create(string? taxCode = null, string? companyName = null, string? address = null, string? shortName = null)
         {
-            if (!CanManageTaxAccounts())
+            if (IsRestrictedAdmin())
             {
-                TempData["ErrorMessage"] = "Chỉ tài khoản Kế toán mới có quyền thêm mới công ty / hộ kinh doanh.";
+                TempData["ErrorMessage"] = "Tài khoản Admin chỉ được xem công ty / hộ kinh doanh của mình, không có quyền thêm mới.";
                 return RedirectToAction(nameof(Index));
             }
 
@@ -145,9 +145,9 @@ namespace InvoiceManager.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Create(CreateTaxAccountViewModel model)
         {
-            if (!CanManageTaxAccounts())
+            if (IsRestrictedAdmin())
             {
-                TempData["ErrorMessage"] = "Chỉ tài khoản Kế toán mới có quyền thêm mới công ty / hộ kinh doanh.";
+                TempData["ErrorMessage"] = "Tài khoản Admin chỉ được xem công ty / hộ kinh doanh của mình, không có quyền thêm mới.";
                 return RedirectToAction(nameof(Index));
             }
 
@@ -180,9 +180,9 @@ namespace InvoiceManager.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> CreateAjax([FromBody] CreateTaxAccountViewModel model)
         {
-            if (!CanManageTaxAccounts())
+            if (IsRestrictedAdmin())
             {
-                return Json(new { success = false, message = "Chỉ tài khoản Kế toán mới có quyền thêm mới công ty / hộ kinh doanh." });
+                return Json(new { success = false, message = "Tài khoản Admin chỉ được xem công ty / hộ kinh doanh của mình, không có quyền thêm mới." });
             }
 
             if (model == null || string.IsNullOrWhiteSpace(model.TaxCode))
@@ -208,6 +208,11 @@ namespace InvoiceManager.Controllers
             if (string.IsNullOrWhiteSpace(model.CompanyName))
             {
                 model.CompanyName = model.ShortName!.Trim();
+            }
+
+            if (string.IsNullOrWhiteSpace(model.EInvoicePassword))
+            {
+                return Json(new { success = false, message = "Yêu cầu quan trọng: Vui lòng kết nối và đăng nhập thành công tài khoản Hóa đơn điện tử Cổng Thuế (hoadondientu.gdt.gov.vn) trước khi lưu công ty để đảm bảo đồng bộ hóa đơn." });
             }
 
             try
@@ -410,9 +415,9 @@ namespace InvoiceManager.Controllers
         [Authorize]
         public async Task<IActionResult> Delete(int id)
         {
-            if (!CanManageTaxAccounts() || !await _taxAccountContext.HasAccessToTaxAccountAsync(id))
+            if (IsRestrictedAdmin() || !await _taxAccountContext.HasAccessToTaxAccountAsync(id))
             {
-                TempData["ErrorMessage"] = "Chỉ tài khoản Kế toán mới có quyền xóa công ty / hộ kinh doanh này.";
+                TempData["ErrorMessage"] = "Bạn không có quyền xóa doanh nghiệp này.";
                 return RedirectToAction(nameof(Index));
             }
 
@@ -425,12 +430,30 @@ namespace InvoiceManager.Controllers
 
             try
             {
-                // 1. Dọn dẹp các dữ liệu phụ thuộc
+                // 1. Dọn dẹp các tệp hóa đơn và hóa đơn phụ thuộc
+                var invoiceFiles = await _db.InvoiceFiles.Where(f => f.TaxAccountId == id).ToListAsync();
+                _db.InvoiceFiles.RemoveRange(invoiceFiles);
+
                 var invoices = await _db.Invoices
                     .Include(i => i.Details)
                     .Where(i => i.TaxAccountId == id)
                     .ToListAsync();
                 _db.Invoices.RemoveRange(invoices);
+
+                // Dọn dẹp hồ sơ và sổ sách Hộ kinh doanh liên quan (nếu có)
+                var hkdProfiles = await _db.HouseholdBusinessProfiles.Where(p => p.TaxAccountId == id).ToListAsync();
+                foreach (var hp in hkdProfiles)
+                {
+                    var revs = await _db.HouseholdRevenueEntries.Where(r => r.HouseholdProfileId == hp.Id).ToListAsync();
+                    _db.HouseholdRevenueEntries.RemoveRange(revs);
+                    var exps = await _db.HouseholdExpenseItems.Where(e => e.HouseholdProfileId == hp.Id).ToListAsync();
+                    _db.HouseholdExpenseItems.RemoveRange(exps);
+                    var invs = await _db.HouseholdInventoryItems.Where(i => i.HouseholdProfileId == hp.Id).ToListAsync();
+                    _db.HouseholdInventoryItems.RemoveRange(invs);
+                    var txs = await _db.HouseholdInventoryTransactions.Where(t => t.HouseholdProfileId == hp.Id).ToListAsync();
+                    _db.HouseholdInventoryTransactions.RemoveRange(txs);
+                }
+                _db.HouseholdBusinessProfiles.RemoveRange(hkdProfiles);
 
                 var userMappings = await _db.UserTaxAccounts
                     .Where(u => u.TaxAccountId == id)
@@ -487,14 +510,26 @@ namespace InvoiceManager.Controllers
                     $"Đã xóa tài khoản {account.CompanyName} cùng {invoices.Count} hóa đơn liên quan.",
                     null);
 
-                TempData["SuccessMessage"] = $"Đã xóa thành công tài khoản thuế: {account.CompanyName} (MST: {account.TaxCode})!";
+                var msg = $"Đã xóa thành công công ty / hộ kinh doanh: {account.CompanyName} (MST: {account.TaxCode})!";
+                TempData["SuccessMessage"] = msg;
+
+                if (Request.Headers["X-Requested-With"] == "XMLHttpRequest" || Request.ContentType?.Contains("application/json") == true)
+                {
+                    return Json(new { success = true, message = msg });
+                }
+
+                return RedirectToAction(nameof(Index));
             }
             catch (Exception ex)
             {
-                TempData["ErrorMessage"] = $"Lỗi khi xóa tài khoản thuế: {ex.Message}";
+                var errMsg = "Lỗi khi xóa tài khoản thuế: " + ex.Message;
+                TempData["ErrorMessage"] = errMsg;
+                if (Request.Headers["X-Requested-With"] == "XMLHttpRequest" || Request.ContentType?.Contains("application/json") == true)
+                {
+                    return Json(new { success = false, message = errMsg });
+                }
+                return RedirectToAction(nameof(Index));
             }
-
-            return RedirectToAction(nameof(Index));
         }
 
         [HttpPost]
@@ -533,6 +568,110 @@ namespace InvoiceManager.Controllers
         }
 
         [HttpGet]
+        [AllowAnonymous]
+        public async Task<IActionResult> GetGovCaptcha(string provider = "Gdt")
+        {
+            try
+            {
+                var prov = _providerFactory?.GetProvider(provider);
+                if (prov == null)
+                {
+                    return Json(new { success = false, message = "Không tìm thấy bộ kết nối Cổng Thuế." });
+                }
+
+                var captcha = await prov.GetCaptchaAsync();
+                if (captcha == null)
+                {
+                    return Json(new { success = false, message = "Không thể lấy mã Captcha từ Cổng thuế. Vui lòng thử lại sau." });
+                }
+
+                return Json(new
+                {
+                    success = true,
+                    key = captcha.Key,
+                    imageBase64 = captcha.ImageBase64,
+                    isSvg = captcha.IsSvg,
+                    svgContent = captcha.SvgContent,
+                    autoCode = captcha.AutoSolvedCode
+                });
+            }
+            catch (Exception ex)
+            {
+                return Json(new { success = false, message = $"Lỗi khi tải Captcha: {ex.Message}" });
+            }
+        }
+
+        [HttpPost]
+        [AllowAnonymous]
+        public async Task<IActionResult> VerifyGovLogin([FromBody] VerifyGovLoginRequest req)
+        {
+            if (req == null || string.IsNullOrWhiteSpace(req.TaxCode))
+            {
+                return Json(new { success = false, message = "Vui lòng nhập Mã số thuế trước khi kết nối tài khoản Cổng Thuế." });
+            }
+
+            if (string.IsNullOrWhiteSpace(req.Password))
+            {
+                return Json(new { success = false, message = "Vui lòng nhập Mật khẩu tài khoản Cổng Thuế (hoadondientu.gdt.gov.vn)." });
+            }
+
+            try
+            {
+                var cleanTaxCode = req.TaxCode.Trim();
+                var username = !string.IsNullOrWhiteSpace(req.Username) ? req.Username.Trim() : cleanTaxCode;
+                var providerName = string.IsNullOrWhiteSpace(req.Provider) ? "Gdt" : req.Provider;
+
+                var prov = _providerFactory?.GetProvider(providerName);
+                if (prov == null)
+                {
+                    return Json(new { success = false, message = "Không tìm thấy bộ kết nối Cổng Thuế tương ứng." });
+                }
+
+                var cred = new ProviderCredentials
+                {
+                    TaxCode = cleanTaxCode,
+                    Username = username,
+                    Password = req.Password,
+                    CaptchaCode = req.CaptchaCode?.Trim(),
+                    CaptchaKey = req.CaptchaKey?.Trim()
+                };
+
+                var loginResult = await prov.LoginAsync(cred, HttpContext.RequestAborted);
+
+                if (loginResult.Success && !string.IsNullOrEmpty(loginResult.Token))
+                {
+                    GdtPortalProvider.CacheToken(username, loginResult.Token);
+
+                    return Json(new
+                    {
+                        success = true,
+                        message = "Đăng nhập và kết nối Cổng Tổng cục Thuế thành công!",
+                        token = loginResult.Token,
+                        username = username
+                    });
+                }
+                else
+                {
+                    var errMsg = loginResult.ErrorMessage ?? "Đăng nhập Cổng Thuế thất bại. Vui lòng kiểm tra lại mật khẩu hoặc mã Captcha.";
+                    return Json(new
+                    {
+                        success = false,
+                        message = errMsg,
+                        requireCaptcha = true
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                return Json(new
+                {
+                    success = false,
+                    message = "Lỗi khi kết nối Cổng Thuế: " + ex.Message
+                });
+            }
+        }
+
+        [HttpGet]
         public async Task<IActionResult> Lookup(string? taxCode)
         {
             TaxCodeLookupResult? result = null;
@@ -548,9 +687,9 @@ namespace InvoiceManager.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> QuickAddFromTaxCode(string taxCode, string? returnUrl = null)
         {
-            if (!CanManageTaxAccounts())
+            if (IsRestrictedAdmin())
             {
-                TempData["ErrorMessage"] = "Chỉ tài khoản Kế toán mới có quyền thêm mới công ty / hộ kinh doanh.";
+                TempData["ErrorMessage"] = "Tài khoản Admin chỉ được xem công ty / hộ kinh doanh của mình, không có quyền thêm mới.";
                 return RedirectToAction(nameof(Index));
             }
 
@@ -584,9 +723,9 @@ namespace InvoiceManager.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> UpdateFromTaxCode(string taxCode, string? returnUrl = null)
         {
-            if (!CanManageTaxAccounts())
+            if (IsRestrictedAdmin())
             {
-                TempData["ErrorMessage"] = "Chỉ tài khoản Kế toán mới có quyền thêm hoặc cập nhật công ty / hộ kinh doanh.";
+                TempData["ErrorMessage"] = "Tài khoản Admin không có quyền thêm hoặc cập nhật công ty khác.";
                 return RedirectToAction(nameof(Index));
             }
 
@@ -620,9 +759,9 @@ namespace InvoiceManager.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> QuickCrawlAndSelect([FromBody] QuickCrawlRequest model)
         {
-            if (!CanManageTaxAccounts())
+            if (IsRestrictedAdmin())
             {
-                return Json(new { success = false, message = "Chỉ tài khoản Kế toán mới có quyền thêm mới công ty / hộ kinh doanh." });
+                return Json(new { success = false, message = "Tài khoản Admin chỉ được xem công ty / hộ kinh doanh của mình, không có quyền thêm mới." });
             }
 
             if (string.IsNullOrWhiteSpace(model?.TaxCode))
@@ -708,11 +847,6 @@ namespace InvoiceManager.Controllers
             string? gdtUsername,
             string? gdtPassword)
         {
-            if (!CanManageTaxAccounts())
-            {
-                return Json(new { success = false, message = "Chỉ tài khoản Kế toán mới có quyền thêm hoặc chỉnh sửa công ty / hộ kinh doanh." });
-            }
-
             if (string.IsNullOrWhiteSpace(taxCode))
             {
                 return Json(new { success = false, message = "Vui lòng nhập Mã số thuế." });

@@ -7,6 +7,7 @@
 (function () {
     var syncPollingTimer = null;
     var activeSyncJobId = null;
+    var currentCompanyTaxCode = '';
 
     // Helper: Lấy Antiforgery CSRF Token an toàn
     function getCsrfToken() {
@@ -130,6 +131,8 @@
 
         // Ẩn alert và progress nếu còn dư từ lần trước
         $('#syncModalAlert').addClass('d-none').text('');
+        $('#syncGovAccountReconnectBox').addClass('d-none');
+        $('#syncGovPassword').val('');
         $('#syncLiveProgressBox').addClass('d-none');
         $('#syncLiveSpinner').removeClass('d-none');
         $('#syncLiveSuccessIcon').addClass('d-none');
@@ -168,11 +171,25 @@
                     if (res.companyName) {
                         $('#syncModalCompanyName').text(res.companyName);
                     }
+                    if (res.taxCode) {
+                        currentCompanyTaxCode = res.taxCode;
+                        if (!$('#syncGovUsername').val()) {
+                            $('#syncGovUsername').val(res.taxCode);
+                        }
+                    }
 
                     var items = res.data || [];
                     if (items.length === 0) {
                         $('#tbodySyncHistory').html('<tr><td colspan="7" class="text-center py-4 text-muted">Không có dữ liệu</td></tr>');
                         return;
+                    }
+
+                    // Nếu lần đồng bộ gần nhất bị thất bại do lỗi đăng nhập/mật khẩu -> Tự động mở sẵn khung nhập lại tài khoản GOV
+                    if (!silent && items.length > 0 && items[0].status !== 'Thành công') {
+                        var lastDesc = (items[0].description || '').toLowerCase();
+                        if (lastDesc.indexOf('đăng nhập') >= 0 || lastDesc.indexOf('mật khẩu') >= 0 || lastDesc.indexOf('khoá') >= 0 || lastDesc.indexOf('khóa') >= 0 || lastDesc.indexOf('xác thực') >= 0) {
+                            showSyncGovReconnectBox(items[0].description, false);
+                        }
                     }
 
                     var html = '';
@@ -252,11 +269,16 @@
             $('#syncLiveStatsText').text('Khởi chạy tiến trình đồng bộ ngầm...');
             $('#syncModalAlert').addClass('d-none').text('');
 
+            var reconnectUser = ($('#syncGovUsername').val() || '').trim();
+            var reconnectPass = ($('#syncGovPassword').val() || '').trim();
+
             var payload = {
                 FromDate: fromDate,
                 ToDate: toDate,
                 InvoiceType: direction,
-                CategoryType: category
+                CategoryType: category,
+                Username: reconnectUser || currentCompanyTaxCode,
+                Password: reconnectPass
             };
 
             var csrfToken = getCsrfToken();
@@ -275,18 +297,22 @@
                     if (res.needSetup) {
                         resetSyncButtons();
                         $('#syncLiveProgressBox').addClass('d-none');
-                        promptForInitialPassword(res.message);
+                        showSyncGovReconnectBox(res.message || 'Doanh nghiệp chưa cấu hình mật khẩu Cổng Thuế. Vui lòng nhập mật khẩu để kết nối và đồng bộ.', true);
                         return;
                     }
 
                     if (res.success && res.jobId) {
+                        $('#syncGovAccountReconnectBox').addClass('d-none');
+                        $('#syncGovPassword').val('');
                         activeSyncJobId = res.jobId;
                         startSyncPolling(res.jobId);
                     } else {
                         resetSyncButtons();
                         $('#syncLiveProgressBox').addClass('d-none');
+                        var failMsg = res.message || 'Lỗi khi khởi chạy đồng bộ hóa đơn.';
                         $('#syncModalAlert').removeClass('d-none alert-success').addClass('alert-danger')
-                            .html('<i class="bi bi-exclamation-circle me-1"></i> ' + (res.message || 'Lỗi khi khởi chạy đồng bộ hóa đơn.'));
+                            .html('<i class="bi bi-exclamation-circle me-1"></i> ' + failMsg);
+                        showSyncGovReconnectBox(failMsg, true);
                     }
                 },
                 error: function (xhr) {
@@ -305,9 +331,52 @@
         }
     };
 
+    // Xử lý khi đồng bộ thất bại: Hiển thị thông báo lỗi rõ ràng và KẾT THÚC ĐỒNG BỘ ngay lập tức
+    function handleSyncFailure(errMsg, stageText) {
+        if (syncPollingTimer) {
+            clearInterval(syncPollingTimer);
+            syncPollingTimer = null;
+        }
+        activeSyncJobId = null;
+
+        // 1. Tắt hoàn toàn spinner và thay bằng dấu X đỏ
+        $('#syncLiveSpinner').addClass('d-none');
+        $('#syncLiveSuccessIcon').addClass('d-none');
+        $('#syncLiveErrorIcon').removeClass('d-none');
+
+        // 2. Thanh tiến trình chuyển sang màu đỏ và dừng animation
+        $('#syncLiveProgressBar').removeClass('progress-bar-animated progress-bar-striped bg-teal bg-success')
+            .addClass('bg-danger')
+            .css({ 'width': '100%', 'background-color': '#dc3545' });
+        $('#syncLivePercentBadge').removeClass('bg-teal bg-success').addClass('bg-danger').text('Lỗi');
+        $('#syncLiveStageText').text(stageText || errMsg || 'Tiến trình đồng bộ thất bại');
+        $('#syncLiveStatsText').text('Đã dừng tiến trình đồng bộ do xảy ra lỗi.');
+
+        // 3. KẾT THÚC ĐỒNG BỘ: Reset lại trạng thái các nút để người dùng có thể thử lại
+        resetSyncButtons();
+        loadSyncHistory(true);
+
+        // 4. Hiển thị thông báo lỗi màu đỏ nổi bật trong Modal
+        var finalErr = errMsg || 'Lỗi khi đồng bộ hóa đơn từ Cổng Thuế.';
+        $('#syncModalAlert').removeClass('d-none alert-success alert-info')
+            .addClass('alert-danger')
+            .html('<div class="d-flex align-items-center justify-content-between flex-wrap gap-2">' +
+                '<div class="d-flex align-items-center gap-2"><i class="bi bi-x-circle-fill fs-5 text-danger"></i><div><strong>Đồng bộ thất bại:</strong> ' + finalErr + '</div></div>' +
+                '<button type="button" class="btn btn-sm btn-danger fw-semibold py-0.5 px-2" onclick="showSyncGovReconnectBox(\'\', true)"><i class="bi bi-key-fill me-1"></i>Nhập lại mật khẩu GOV</button>' +
+                '</div>');
+
+        // 5. Tự động hiện khung nhập lại kết nối Tài khoản Hóa đơn điện tử GOV để người dùng đăng nhập lại ngay
+        showSyncGovReconnectBox(finalErr, true);
+
+        // Cuộn lên đầu modal để người dùng nhìn thấy thông báo và ô nhập lại mật khẩu ngay
+        $('#modalSyncInvoices .modal-body').animate({ scrollTop: 0 }, 200);
+    }
+
     // Theo dõi tiến trình đồng bộ ngầm
     function startSyncPolling(jobId) {
         if (syncPollingTimer) clearInterval(syncPollingTimer);
+
+        var failPollCount = 0;
 
         syncPollingTimer = setInterval(function () {
             $.ajax({
@@ -315,9 +384,90 @@
                 type: 'GET',
                 cache: false,
                 success: function (res) {
-                    if (!res.success) return;
+                    if (!res) return;
 
-                    var percent = Math.max(10, Math.min(100, res.percent || 10));
+                    // Nếu backend báo success: false (tiến trình đã bị xóa, quá hạn hoặc không tồn tại)
+                    if (!res.success) {
+                        failPollCount++;
+                        if (failPollCount >= 3) {
+                            handleSyncFailure(res.message || 'Không tìm thấy thông tin tiến trình hoặc tiến trình đã quá hạn.');
+                        }
+                        return;
+                    }
+
+                    failPollCount = 0;
+
+                    // 1. NẾU HOÀN THÀNH THÀNH CÔNG (res.status === 'Completed') -> XỬ LÝ NGAY LẬP TỨC
+                    if (res.status === 'Completed' || (res.isFinished && res.status !== 'Failed' && res.status !== 'Cancelled' && (!res.errorMessage || res.errorMessage.length === 0))) {
+                        clearInterval(syncPollingTimer);
+                        syncPollingTimer = null;
+                        activeSyncJobId = null;
+
+                        // Tắt hoàn toàn biểu tượng spinner quay và thay bằng dấu tích xanh
+                        $('#syncLiveSpinner').addClass('d-none');
+                        $('#syncLiveSuccessIcon').removeClass('d-none');
+                        $('#syncLiveErrorIcon').addClass('d-none');
+
+                        // Tắt animation và chuyển thanh progress bar sang màu xanh lá 100%
+                        $('#syncLiveProgressBar').css('width', '100%')
+                            .removeClass('progress-bar-animated progress-bar-striped bg-teal bg-danger')
+                            .addClass('bg-success');
+                        $('#syncLivePercentBadge').text('100%').removeClass('bg-teal bg-danger').addClass('bg-success');
+                        $('#syncLiveStageText').text('Đồng bộ hoàn tất thành công!');
+
+                        var stats = [];
+                        if (res.totalFound > 0) stats.push('Tìm thấy ' + res.totalFound + ' HĐ');
+                        if (res.newCount > 0) stats.push(res.newCount + ' mới');
+                        if (res.duplicateCount > 0) stats.push(res.duplicateCount + ' đã đủ file');
+                        if (res.failedCount > 0) stats.push(res.failedCount + ' lỗi');
+                        if (stats.length > 0) {
+                            $('#syncLiveStatsText').text(stats.join(' • '));
+                        }
+
+                        resetSyncButtons();
+                        loadSyncHistory(true);
+
+                        var summaryMsg = res.stage || 'Đã đồng bộ xong toàn bộ hóa đơn từ Cổng Tổng cục Thuế.';
+                        $('#syncModalAlert').removeClass('d-none alert-danger').addClass('alert-success')
+                            .html('<i class="bi bi-check-circle-fill me-1"></i> <strong>Đồng bộ hóa đơn thành công!</strong> ' + summaryMsg);
+
+                        // Cuộn lên đầu modal để người dùng thấy thông báo
+                        $('#modalSyncInvoices .modal-body').animate({ scrollTop: 0 }, 200);
+
+                        // Popup thông báo hoàn tất thành công
+                        setTimeout(function () {
+                            alert('🎉 ĐỒNG BỘ HÓA ĐƠN THÀNH CÔNG!\n\n' + summaryMsg);
+                        }, 200);
+
+                        // Tự động làm mới bảng hóa đơn trên màn hình chính nếu có
+                        if (typeof window.applyInvoiceFilter === 'function') {
+                            window.applyInvoiceFilter();
+                        } else if (typeof window.reloadInvoicesTable === 'function') {
+                            window.reloadInvoicesTable();
+                        }
+                        return;
+                    }
+
+                    // 2. KIỂM TRA ĐIỀU KIỆN LỖI THẬT SỰ (CHỈ KHI CHƯA COMPLETED)
+                    var isFailed = (res.status === 'Failed' || res.status === 'Cancelled')
+                        || (res.isFinished && res.status !== 'Completed')
+                        || (res.errorMessage && res.errorMessage.length > 0)
+                        || (res.stage && (
+                            res.stage.toLowerCase().indexOf('thất bại') >= 0 ||
+                            res.stage.toLowerCase().indexOf('sai mật khẩu') >= 0 ||
+                            res.stage.toLowerCase().indexOf('tài khoản đã bị khoá') >= 0 ||
+                            res.stage.toLowerCase().indexOf('mật khẩu không đúng') >= 0 ||
+                            res.stage.toLowerCase().indexOf('hết hạn phiên đăng nhập') >= 0
+                        ));
+
+                    if (isFailed) {
+                        var errText = res.errorMessage || res.stage || 'Lỗi khi đồng bộ hóa đơn từ Cổng Thuế.';
+                        handleSyncFailure(errText, res.stage);
+                        return;
+                    }
+
+                    // 3. TIẾN TRÌNH ĐANG CHẠY BÌNH THƯỜNG
+                    var percent = Math.max(10, Math.min(99, res.percent || 10));
                     $('#syncLiveProgressBar').css('width', percent + '%');
                     $('#syncLivePercentBadge').text(percent + '%');
 
@@ -334,75 +484,12 @@
                     if (stats.length > 0) {
                         $('#syncLiveStatsText').text(stats.join(' • '));
                     }
-
-                    if (res.status === 'Completed') {
-                        clearInterval(syncPollingTimer);
-                        syncPollingTimer = null;
-                        activeSyncJobId = null;
-
-                        // 1. TẮT HOÀN TOÀN BIỂU TƯỢNG QUAY VÒNG TRÒN VÀ THAY BẰNG DẤU TÍCH XANH
-                        $('#syncLiveSpinner').addClass('d-none');
-                        $('#syncLiveSuccessIcon').removeClass('d-none');
-                        $('#syncLiveErrorIcon').addClass('d-none');
-
-                        // 2. Tắt animation chuyển động của thanh progress bar
-                        $('#syncLiveProgressBar').css('width', '100%')
-                            .removeClass('progress-bar-animated progress-bar-striped bg-teal')
-                            .addClass('bg-success');
-                        $('#syncLivePercentBadge').text('100%').removeClass('bg-teal').addClass('bg-success');
-                        $('#syncLiveStageText').text('Đồng bộ hoàn tất thành công!');
-
-                        resetSyncButtons();
-                        loadSyncHistory(true);
-
-                        var summaryMsg = res.stage || 'Đã đồng bộ xong toàn bộ hóa đơn từ Cổng Tổng cục Thuế.';
-                        $('#syncModalAlert').removeClass('d-none alert-danger').addClass('alert-success')
-                            .html('<i class="bi bi-check-circle-fill me-1"></i> <strong>Đồng bộ hóa đơn thành công!</strong> ' + summaryMsg);
-
-                        // Cuộn lên đầu modal để người dùng thấy thông báo
-                        $('#modalSyncInvoices .modal-body').animate({ scrollTop: 0 }, 200);
-
-                        // 3. THÔNG BÁO RÕ RÀNG BẰNG POPUP (KHÔNG ĐỂ NGƯỜI DÙNG PHẢI ĐỢI QUAY VÒNG NỮA)
-                        setTimeout(function () {
-                            alert('🎉 ĐỒNG BỘ HÓA ĐƠN THÀNH CÔNG!\n\n' + summaryMsg);
-                        }, 200);
-
-                        // Tự động làm mới bảng hóa đơn trên màn hình chính nếu có
-                        if (typeof window.applyInvoiceFilter === 'function') {
-                            window.applyInvoiceFilter();
-                        } else if (typeof window.reloadInvoicesTable === 'function') {
-                            window.reloadInvoicesTable();
-                        }
-                    } else if (res.status === 'Failed') {
-                        clearInterval(syncPollingTimer);
-                        syncPollingTimer = null;
-                        activeSyncJobId = null;
-
-                        // Tắt hoàn toàn spinner và thay bằng dấu X đỏ
-                        $('#syncLiveSpinner').addClass('d-none');
-                        $('#syncLiveSuccessIcon').addClass('d-none');
-                        $('#syncLiveErrorIcon').removeClass('d-none');
-
-                        $('#syncLiveProgressBar').removeClass('progress-bar-animated progress-bar-striped bg-teal').addClass('bg-danger');
-                        $('#syncLivePercentBadge').removeClass('bg-teal').addClass('bg-danger');
-                        $('#syncLiveStageText').text('Tiến trình đồng bộ thất bại');
-
-                        resetSyncButtons();
-                        loadSyncHistory(true);
-
-                        var errMsg = res.stage || 'Lỗi khi đồng bộ hóa đơn từ Cổng Thuế.';
-                        $('#syncModalAlert').removeClass('d-none alert-success').addClass('alert-danger')
-                            .html('<i class="bi bi-exclamation-triangle-fill me-1"></i> ' + errMsg);
-
-                        $('#modalSyncInvoices .modal-body').animate({ scrollTop: 0 }, 200);
-
-                        setTimeout(function () {
-                            alert('⚠️ ĐỒNG BỘ THẤT BẠI: ' + errMsg);
-                        }, 200);
-                    }
                 },
                 error: function () {
-                    // Tiếp tục đợi
+                    failPollCount++;
+                    if (failPollCount >= 5) {
+                        handleSyncFailure('Mất kết nối máy chủ khi kiểm tra tiến trình đồng bộ.');
+                    }
                 }
             });
         }, 800);
@@ -463,12 +550,71 @@
         });
     };
 
-    // Khi công ty chưa từng lưu mật khẩu Cổng Thuế một lần nào
-    function promptForInitialPassword(msg) {
-        var compName = $('#syncModalCompanyName').text() || 'doanh nghiệp';
-        var promptMsg = 'Doanh nghiệp [' + compName + '] chưa lưu mật khẩu Cổng Thuế.\n\nVui lòng nhập mật khẩu Cổng Thuế 1 lần duy nhất để hệ thống lưu và tự động kết nối ngầm vĩnh viễn:';
-        var pass = prompt(promptMsg, '');
-        if (!pass) return;
+    // Hiển thị khung nhập lại kết nối Tài khoản Hóa đơn điện tử (hoadondientu.gdt.gov.vn) ngay trong Modal Đồng bộ
+    window.showSyncGovReconnectBox = function (reasonMsg, autoFocusPass) {
+        if (currentCompanyTaxCode && !$('#syncGovUsername').val()) {
+            $('#syncGovUsername').val(currentCompanyTaxCode);
+        }
+
+        if (reasonMsg) {
+            $('#syncGovReconnectReasonText').html(
+                '<span class="text-danger fw-semibold"><i class="bi bi-exclamation-triangle-fill me-1"></i>' + reasonMsg + '</span><br/>' +
+                '<span>Vui lòng nhập lại Tên đăng nhập và Mật khẩu Cổng Thuế (hoadondientu.gdt.gov.vn) bên dưới để đăng nhập và đồng bộ lại.</span>'
+            );
+        } else {
+            $('#syncGovReconnectReasonText').text('Vui lòng nhập lại Tên đăng nhập và Mật khẩu Cổng Thuế (hoadondientu.gdt.gov.vn) để cập nhật kết nối và đồng bộ hóa đơn.');
+        }
+
+        $('#syncGovAccountReconnectBox').removeClass('d-none');
+
+        if (autoFocusPass) {
+            setTimeout(function () {
+                $('#syncGovPassword').focus().select();
+            }, 150);
+        }
+    };
+
+    window.toggleSyncGovReconnectBox = function () {
+        var box = $('#syncGovAccountReconnectBox');
+        if (box.hasClass('d-none')) {
+            showSyncGovReconnectBox('', true);
+        } else {
+            box.addClass('d-none');
+        }
+    };
+
+    window.toggleSyncGovPassVisibility = function () {
+        var passInput = document.getElementById('syncGovPassword');
+        var icon = document.getElementById('syncGovPassEyeIcon');
+        if (!passInput) return;
+        if (passInput.type === 'password') {
+            passInput.type = 'text';
+            if (icon) {
+                icon.classList.remove('bi-eye');
+                icon.classList.add('bi-eye-slash');
+            }
+        } else {
+            passInput.type = 'password';
+            if (icon) {
+                icon.classList.remove('bi-eye-slash');
+                icon.classList.add('bi-eye');
+            }
+        }
+    };
+
+    // Lưu thông tin kết nối tài khoản Hóa đơn điện tử GOV mới và tự động chạy đồng bộ lại ngay
+    window.saveReconnectGovAndSync = function () {
+        var username = ($('#syncGovUsername').val() || currentCompanyTaxCode || '').trim();
+        var password = ($('#syncGovPassword').val() || '').trim();
+
+        if (!password) {
+            alert('Vui lòng nhập mật khẩu Cổng Thuế (hoadondientu.gdt.gov.vn).');
+            $('#syncGovPassword').focus();
+            return;
+        }
+
+        var btn = $('#btnSaveReconnectAndSync');
+        btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1" role="status"></span> Đang lưu...');
 
         $.ajax({
             url: '/Import/SaveGovConfig',
@@ -476,24 +622,29 @@
             contentType: 'application/json',
             headers: { "RequestVerificationToken": getCsrfToken() },
             data: JSON.stringify({
-                Password: pass
+                Username: username,
+                Password: password
             }),
             success: function (res) {
+                btn.prop('disabled', false).html('<i class="bi bi-arrow-repeat"></i> Lưu & Đồng bộ lại');
                 if (res && res.success) {
-                    alert('Đã lưu mật khẩu Cổng Thuế thành công! Hệ thống sẽ tự động đồng bộ ngay bây giờ.');
+                    $('#syncModalAlert').removeClass('d-none alert-danger').addClass('alert-info')
+                        .html('<i class="bi bi-check-circle-fill me-1"></i> Đã cập nhật tài khoản Cổng Thuế GOV. Đang tiến hành đăng nhập và đồng bộ lại...');
                     executeDirectGovSync();
                 } else {
-                    alert(res.message || 'Lỗi khi lưu mật khẩu Cổng Thuế.');
+                    alert(res.message || 'Lỗi khi lưu thông tin kết nối Cổng Thuế.');
                 }
             },
             error: function () {
-                alert('Lỗi kết nối khi lưu mật khẩu Cổng Thuế.');
+                btn.prop('disabled', false).html('<i class="bi bi-arrow-repeat"></i> Lưu & Đồng bộ lại');
+                alert('Lỗi kết nối máy chủ khi lưu mật khẩu Cổng Thuế.');
             }
         });
-    }
+    };
 
     function resetSyncButtons() {
         $('#btnSubmitSyncGov').prop('disabled', false).html('<i class="bi bi-arrow-repeat me-1"></i> Đồng bộ');
+        $('#btnSaveReconnectAndSync').prop('disabled', false).html('<i class="bi bi-arrow-repeat"></i> Lưu & Đồng bộ lại');
         $('#btnDeleteSyncData').prop('disabled', false);
         $('#btnCancelSync').prop('disabled', false);
     }

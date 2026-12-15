@@ -528,12 +528,16 @@ namespace InvoiceManager.Controllers
             {
                 invoices = await _db.Invoices
                     .Include(i => i.Details)
+                    .Include(i => i.TaxAccount)
                     .Where(i => i.TaxAccountId == taxAccountId.Value && selectedIds.Contains(i.Id))
                     .ToListAsync();
             }
             else
             {
-                invoices = await GetFilteredInvoicesQuery(filter, taxAccountId.Value).Take(200).ToListAsync();
+                invoices = await GetFilteredInvoicesQuery(filter, taxAccountId.Value)
+                    .Include(i => i.TaxAccount)
+                    .Take(1000)
+                    .ToListAsync();
             }
 
             if (!invoices.Any())
@@ -566,12 +570,16 @@ namespace InvoiceManager.Controllers
             {
                 invoices = await _db.Invoices
                     .Include(i => i.Details)
+                    .Include(i => i.TaxAccount)
                     .Where(i => i.TaxAccountId == taxAccountId.Value && selectedIds.Contains(i.Id))
                     .ToListAsync();
             }
             else
             {
-                invoices = await GetFilteredInvoicesQuery(filter, taxAccountId.Value).Take(200).ToListAsync();
+                invoices = await GetFilteredInvoicesQuery(filter, taxAccountId.Value)
+                    .Include(i => i.TaxAccount)
+                    .Take(1000)
+                    .ToListAsync();
             }
 
             if (!invoices.Any())
@@ -598,7 +606,10 @@ namespace InvoiceManager.Controllers
             var taxAccountId = await _taxAccountContext.GetCurrentTaxAccountIdAsync();
             if (!taxAccountId.HasValue) return BadRequest("Chưa chọn tài khoản thuế.");
 
-            var invoices = await GetFilteredInvoicesQuery(filter, taxAccountId.Value).Take(200).ToListAsync();
+            var invoices = await GetFilteredInvoicesQuery(filter, taxAccountId.Value)
+                .Include(i => i.TaxAccount)
+                .Take(1000)
+                .ToListAsync();
             if (!invoices.Any())
             {
                 TempData["ErrorMessage"] = "Không có hóa đơn nào phù hợp với bộ lọc để tải PDF.";

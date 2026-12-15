@@ -90,9 +90,24 @@ namespace InvoiceManager.Jobs
                 {
                     var errMsg = "Doanh nghiệp chưa có mật khẩu hoặc phiên kết nối Cổng Thuế. Vui lòng thiết lập kết nối để tiếp tục.";
                     _jobTracker.FailJob(jobId, errMsg);
-                    _jobTracker.UpdateProgress(jobId, 100, errMsg);
                     await RecordConnectionStatusAsync(taxAccountId, providerName, cred.Username, false, errMsg, rememberPassword ? cred.Password : null, rememberPassword);
                     await _auditLogService.LogActionAsync("RemoteSync_LoginFailed", providerName, errMsg, taxAccountId);
+
+                    try
+                    {
+                        _db.SyncLogs.Add(new InvoiceManager.Models.Entities.SyncLog
+                        {
+                            TaxAccountId = taxAccountId,
+                            SyncedAt = DateTime.Now,
+                            NewInvoiceCount = 0,
+                            Status = "Thất bại",
+                            ErrorMessage = errMsg,
+                            SyncType = $"{req.FromDate:dd/MM/yyyy} - {req.ToDate:dd/MM/yyyy}"
+                        });
+                        await _db.SaveChangesAsync(CancellationToken.None);
+                    }
+                    catch { }
+
                     return;
                 }
 
@@ -101,10 +116,25 @@ namespace InvoiceManager.Jobs
                 if (!loginResult.Success || string.IsNullOrEmpty(loginResult.Token))
                 {
                     var errMsg = loginResult.ErrorMessage ?? "Đăng nhập Cổng thuế thất bại không rõ nguyên nhân.";
-                    _jobTracker.FailJob(jobId, errMsg);
-                    _jobTracker.UpdateProgress(jobId, 100, $"Đăng nhập thất bại: {errMsg}");
+                    _jobTracker.FailJob(jobId, $"Đăng nhập thất bại: {errMsg}");
                     await RecordConnectionStatusAsync(taxAccountId, providerName, cred.Username, false, errMsg, rememberPassword ? cred.Password : null, rememberPassword);
                     await _auditLogService.LogActionAsync("RemoteSync_LoginFailed", providerName, $"Đăng nhập thất bại: {errMsg}", taxAccountId);
+
+                    try
+                    {
+                        _db.SyncLogs.Add(new InvoiceManager.Models.Entities.SyncLog
+                        {
+                            TaxAccountId = taxAccountId,
+                            SyncedAt = DateTime.Now,
+                            NewInvoiceCount = 0,
+                            Status = "Thất bại",
+                            ErrorMessage = $"Đăng nhập thất bại: {errMsg}",
+                            SyncType = $"{req.FromDate:dd/MM/yyyy} - {req.ToDate:dd/MM/yyyy}"
+                        });
+                        await _db.SaveChangesAsync(CancellationToken.None);
+                    }
+                    catch { }
+
                     return;
                 }
 
@@ -194,7 +224,7 @@ namespace InvoiceManager.Jobs
                         i.RawXmlPath,
                         ValidFiles = i.Files
                             .Where(f => f.Status == "Valid" && !f.Source.StartsWith("Mock"))
-                            .Select(f => new { f.FileExtension, f.FilePath })
+                            .Select(f => new { f.FileExtension, f.FilePath, f.Source })
                             .ToList()
                     })
                     .ToListAsync(ct);
@@ -208,6 +238,11 @@ namespace InvoiceManager.Jobs
                     i.InvoiceNumber,
                     HasPdf = (!string.IsNullOrWhiteSpace(i.RawPdfPath) && File.Exists(i.RawPdfPath))
                              || i.ValidFiles.Any(f => string.Equals(f.FileExtension, ".pdf", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(f.FilePath) && File.Exists(f.FilePath)),
+                    HasVendorPdf = i.ValidFiles.Any(f => string.Equals(f.FileExtension, ".pdf", StringComparison.OrdinalIgnoreCase) &&
+                                                         (string.Equals(f.Source, "Supplier-DirectPdf", StringComparison.OrdinalIgnoreCase) ||
+                                                          string.Equals(f.Source, "UploadOriginal", StringComparison.OrdinalIgnoreCase) ||
+                                                          string.Equals(f.Source, "GDT-ZipEntry", StringComparison.OrdinalIgnoreCase)) &&
+                                                         !string.IsNullOrWhiteSpace(f.FilePath) && File.Exists(f.FilePath)),
                     HasXml = (!string.IsNullOrWhiteSpace(i.RawXmlPath) && File.Exists(i.RawXmlPath))
                              || i.ValidFiles.Any(f => string.Equals(f.FileExtension, ".xml", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(f.FilePath) && File.Exists(f.FilePath)),
                     FilesCount = i.ValidFiles.Count(f => !string.IsNullOrWhiteSpace(f.FilePath) && File.Exists(f.FilePath))
@@ -215,7 +250,7 @@ namespace InvoiceManager.Jobs
 
                 var existingDict = existingInvoices
                     .GroupBy(i => $"{i.InvoiceType}_{i.SellerTaxCode}_{i.InvoiceSymbol}_{i.InvoiceNumber}", StringComparer.OrdinalIgnoreCase)
-                    .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.HasPdf).ThenByDescending(x => x.FilesCount).First(), StringComparer.OrdinalIgnoreCase);
+                    .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.HasVendorPdf).ThenByDescending(x => x.HasPdf).ThenByDescending(x => x.FilesCount).First(), StringComparer.OrdinalIgnoreCase);
 
                 var toProcessInvoices = new List<(RemoteInvoice Invoice, bool IsExisting, int ExistingId)>();
                 var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -235,13 +270,13 @@ namespace InvoiceManager.Jobs
 
                     if (existingDict.TryGetValue(key, out var existingItem))
                     {
-                        if (existingItem.FilesCount > 0 && existingItem.HasXml && existingItem.HasPdf)
+                        if (existingItem.FilesCount > 0 && existingItem.HasXml && existingItem.HasVendorPdf)
                         {
                             duplicateCount++;
                         }
                         else
                         {
-                            // Hóa đơn đã tồn tại nhưng chưa có file gốc hoặc thiếu file -> cần tải bổ sung file gốc
+                            // Hóa đơn đã tồn tại nhưng chưa có file PDF mẫu gốc của nhà cung cấp hoặc thiếu file -> cần tải bổ sung file gốc
                             toProcessInvoices.Add((inv, true, existingItem.Id));
                         }
                     }

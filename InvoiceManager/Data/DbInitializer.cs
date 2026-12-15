@@ -32,6 +32,12 @@ namespace InvoiceManager.Data
             // Đảm bảo các cột mới phục vụ quản lý hóa đơn chi tiết & toàn diện luôn tồn tại
             await EnsureInvoiceColumnsAsync(context);
 
+            // Đảm bảo các bảng quản lý Hộ kinh doanh & Cấu hình thuế luôn tồn tại
+            await EnsureHouseholdTablesAsync(context);
+
+            // Nạp cấu hình pháp lý chuẩn cho Hộ kinh doanh (Ngưỡng, Ngành nghề, Sổ sách theo TT 88/2021 & TT 40/2021)
+            await SeedHouseholdLegalConfigsAsync(context);
+
             // Tự động chuẩn hóa & khắc phục lỗi ngày lập, tên hàng hóa, đơn vị tính cho các hóa đơn hiện có
             await RepairExistingInvoicesAsync(context);
 
@@ -268,466 +274,6 @@ namespace InvoiceManager.Data
                         await context.SaveChangesAsync();
                     }
                 }
-            }
-
-            // Bổ sung thêm bộ hóa đơn demo mới (Mua vào & Bán ra) đa dạng cho tất cả các công ty đang hoạt động
-            await EnsureAdditionalDemoInvoicesAsync(context);
-            await EnsureDemoFeedbackRequestsAsync(context);
-            await RepairExistingInvoicesAsync(context);
-        }
-
-        private static async Task EnsureDemoFeedbackRequestsAsync(ApplicationDbContext context)
-        {
-            if (await context.FeatureRequests.AnyAsync()) return;
-
-            var companies = await context.TaxAccounts
-                .Where(t => t.IsActive)
-                .OrderBy(t => t.Id)
-                .ToListAsync();
-
-            if (!companies.Any()) return;
-
-            var comp1 = companies.FirstOrDefault(c => c.TaxCode == "0101234567") ?? companies[0];
-            var comp2 = companies.FirstOrDefault(c => c.TaxCode == "0312987654") ?? (companies.Count > 1 ? companies[1] : comp1);
-            var comp3 = companies.FirstOrDefault(c => c.TaxCode == "0314094922") ?? (companies.Count > 2 ? companies[2] : comp1);
-
-            var now = DateTime.Now;
-            var demoRequests = new List<FeatureRequest>
-            {
-                // 2 Yêu cầu thuộc Công ty 1 (AN PHÁT TECH - Admin công ty & Kế toán đều thấy)
-                new FeatureRequest
-                {
-                    TaxAccountId = comp1.Id,
-                    RequestType = "Báo lỗi",
-                    Title = "Cảnh báo chênh lệch 150đ tiền thuế GTGT trên hóa đơn xăng dầu Petrolimex số 00000012",
-                    Description = "Khi đối soát hóa đơn mua vào ký hiệu 1C25TMP số 00000012 của Tập đoàn Xăng dầu Việt Nam (Petrolimex), hệ thống phát hiện lệch 150đ tiền thuế do làm tròn số lẻ thập phân.\n[Trạng thái chụp]: URL: /phan-mem-ke-toan?type=MuaVao | MST: " + comp1.TaxCode + " (" + comp1.CompanyName + ") | HĐ: 1C25TMP-00000012 | Vai trò: Admin-SingleCompany | Màn hình: 1920x1080",
-                    ContactName = "Nguyễn Văn Quản Trị (Admin An Phát)",
-                    ContactPhone = "0243.888.9999",
-                    Status = "Đang xử lý",
-                    CreatedAt = now.AddHours(-18)
-                },
-                new FeatureRequest
-                {
-                    TaxAccountId = comp1.Id,
-                    RequestType = "Yêu cầu tính năng",
-                    Title = "Đề xuất bổ sung cột Mã tra cứu CQT & Đường dẫn tra cứu vào mẫu xuất Excel Smart Pro",
-                    Description = "Đề nghị bổ sung thêm cột Mã nhận diện CQT và Link tra cứu trực tiếp trên sheet Bảng kê Mua vào / Bán ra khi xuất file Excel cho phần mềm kế toán.\n[Trạng thái chụp]: URL: /Invoice/ExportSmartPro | MST: " + comp1.TaxCode + " (" + comp1.CompanyName + ") | Module: Xuất Excel Smart Pro | Vai trò: Admin-SingleCompany | Màn hình: 1920x1080",
-                    ContactName = "Nguyễn Văn Quản Trị (Admin An Phát)",
-                    ContactPhone = "0243.888.9999",
-                    Status = "Đã xử lý",
-                    CreatedAt = now.AddDays(-2)
-                },
-
-                // 2 Yêu cầu thuộc Công ty 2 (VIỆT THÀNH CORP - Kế toán nhìn thấy toàn bộ)
-                new FeatureRequest
-                {
-                    TaxAccountId = comp2.Id,
-                    RequestType = "Hỗ trợ nghiệp vụ",
-                    Title = "Kiểm tra đối soát bảng kê hóa đơn mua vào Quý IV/2026 trên tờ khai 01/GTGT",
-                    Description = "Cần kiểm tra lại tổng giá trị hàng hóa dịch vụ mua vào chịu thuế suất 8% và 10% trước khi kết xuất tờ khai thuế GTGT kỳ Quý 4/2026 của Việt Thành Corp.\n[Trạng thái chụp]: URL: /phan-mem-ke-toan | MST: " + comp2.TaxCode + " (" + comp2.CompanyName + ") | Tờ khai: 01/GTGT-Q4/2026 | Vai trò: KeToan-AllCompanies | Màn hình: 1920x1080",
-                    ContactName = "Trần Thị Mai (Kế toán trưởng)",
-                    ContactPhone = "0283.777.6666",
-                    Status = "Chờ tiếp nhận",
-                    CreatedAt = now.AddHours(-5)
-                },
-                new FeatureRequest
-                {
-                    TaxAccountId = comp2.Id,
-                    RequestType = "Báo lỗi",
-                    Title = "Đồng bộ lại ngày ký số từ file XML gốc cho lô hóa đơn điện lực EVNHCMC",
-                    Description = "Đã kiểm tra trình phân tích XML (StandardTctParser chuẩn QĐ 1450) và cập nhật chính xác trường Ngày ký số (NKy) khớp 100% với bản thể hiện PDF gốc.\n[Trạng thái chụp]: URL: /Invoice/Index | MST: " + comp2.TaxCode + " (" + comp2.CompanyName + ") | Parser: StandardTctParser-QD1450 | Vai trò: KeToan-AllCompanies | Màn hình: 1920x1080",
-                    ContactName = "Trần Thị Mai (Kế toán trưởng)",
-                    ContactPhone = "0283.777.6666",
-                    Status = "Đã xử lý",
-                    CreatedAt = now.AddDays(-3)
-                },
-
-                // 2 Yêu cầu thuộc Công ty 3 (BẢO DUY TECH - Kế toán nhìn thấy toàn bộ)
-                new FeatureRequest
-                {
-                    TaxAccountId = comp3.Id,
-                    RequestType = "Yêu cầu tính năng",
-                    Title = "Tích hợp tải hàng loạt file ZIP hóa đơn gốc (PDF + XML) phân loại theo MST/Năm/Tháng",
-                    Description = "Cho phép kế toán tải toàn bộ hóa đơn gốc của nhiều kỳ về máy dưới dạng 1 tệp nén .ZIP duy nhất, tự động chia thư mục chuẩn chỉnh.\n[Trạng thái chụp]: URL: /phan-mem-ke-toan | MST: " + comp3.TaxCode + " (" + comp3.CompanyName + ") | BatchDownload: HoaDonGoc | Vai trò: KeToan-AllCompanies | Màn hình: 1920x1080",
-                    ContactName = "Trần Thị Mai (Kế toán trưởng)",
-                    ContactPhone = "0287.300.9988",
-                    Status = "Đã xử lý",
-                    CreatedAt = now.AddDays(-1)
-                },
-                new FeatureRequest
-                {
-                    TaxAccountId = comp3.Id,
-                    RequestType = "Báo lỗi",
-                    Title = "Tối ưu thời gian phản hồi khi đồng bộ API Cổng Thuế hoadondientu.gdt.gov.vn giờ cao điểm",
-                    Description = "Đề xuất tăng thời gian chờ (Timeout) và tự động thử lại khi máy chủ Tổng cục Thuế quá tải vào các ngày cuối kỳ kê khai thuế.\n[Trạng thái chụp]: URL: /Import?tab=api | MST: " + comp3.TaxCode + " (" + comp3.CompanyName + ") | Provider: GdtPortalProvider | Vai trò: KeToan-AllCompanies | Màn hình: 1920x1080",
-                    ContactName = "Lê Ngọc Kim Ngân (Frontend / QC)",
-                    ContactPhone = "0903.888.999",
-                    Status = "Chờ tiếp nhận",
-                    CreatedAt = now.AddHours(-2)
-                }
-            };
-
-            context.FeatureRequests.AddRange(demoRequests);
-            await context.SaveChangesAsync();
-        }
-
-        private static async Task EnsureAdditionalDemoInvoicesAsync(ApplicationDbContext context)
-        {
-            var activeCompanies = await context.TaxAccounts
-                .Where(t => t.IsActive)
-                .ToListAsync();
-
-            var now = DateTime.Now.Date;
-            var random = new Random(20261129);
-            bool anyAdded = false;
-
-            var demoPurchaseCases = new[]
-            {
-                new
-                {
-                    Symbol = "1C26TGN",
-                    Num = "00001081",
-                    DaysAgo = 0,
-                    SellerTax = "0315689412",
-                    SellerName = "CÔNG TY TNHH GIẢI PHÁP CÔNG NGHỆ PHẦN MỀM GNN",
-                    SellerAddr = "Số 85 Đường Nguyễn Hữu Cảnh, Phường 22, Quận Bình Thạnh, TP Hồ Chí Minh",
-                    Provider = "MISA",
-                    Items = new[]
-                    {
-                        new { Code = "GNN-ERP-01", Name = "Dịch vụ triển khai và bảo trì hệ thống quản lý hóa đơn điện tử doanh nghiệp", Unit = "Gói", Qty = 1m, Price = 28500000m, Rate = 8m },
-                        new { Code = "GNN-CLD-02", Name = "Thuê máy chủ Cloud Server Dedicated 16 vCPU / 32GB RAM / 500GB NVMe", Unit = "Tháng", Qty = 3m, Price = 4200000m, Rate = 8m }
-                    }
-                },
-                new
-                {
-                    Symbol = "1C26TGR",
-                    Num = "00001082",
-                    DaysAgo = 1,
-                    SellerTax = "0301452948",
-                    SellerName = "CÔNG TY TNHH GRAB",
-                    SellerAddr = "Tầng 15, Tòa nhà Mapletree Business Centre, 1060 Nguyễn Văn Linh, Quận 7, TP Hồ Chí Minh",
-                    Provider = "VNPT",
-                    Items = new[]
-                    {
-                        new { Code = "GRB-CORP", Name = "Cước dịch vụ vận chuyển hành khách công tác GrabForBusiness kỳ 11/2026", Unit = "Chuyến", Qty = 24m, Price = 165000m, Rate = 8m }
-                    }
-                },
-                new
-                {
-                    Symbol = "1C26TMW",
-                    Num = "00001083",
-                    DaysAgo = 1,
-                    SellerTax = "0303217354",
-                    SellerName = "CÔNG TY CỔ PHẦN THẾ GIỚI DI ĐỘNG",
-                    SellerAddr = "Lô T2-1.2, Đường D1, Khu Công Nghệ Cao, Phường Tân Phú, TP Thủ Đức, TP Hồ Chí Minh",
-                    Provider = "Viettel",
-                    Items = new[]
-                    {
-                        new { Code = "MAC-M3-15", Name = "Máy tính xách tay Apple MacBook Air M3 15 inch (16GB RAM / 512GB SSD)", Unit = "Chiếc", Qty = 2m, Price = 34500000m, Rate = 10m },
-                        new { Code = "DELL-U2723", Name = "Màn hình đồ họa Dell UltraSharp 27 inch 4K USB-C Hub U2723QE", Unit = "Chiếc", Qty = 2m, Price = 13200000m, Rate = 10m }
-                    }
-                },
-                new
-                {
-                    Symbol = "1C26TVT",
-                    Num = "00001084",
-                    DaysAgo = 2,
-                    SellerTax = "0100109106",
-                    SellerName = "TẬP ĐOÀN CÔNG NGHIỆP - VIỄN THÔNG QUÂN ĐỘI (VIETTEL)",
-                    SellerAddr = "Lô D26 Khu đô thị mới Cầu Giấy, Phường Yên Hòa, Quận Cầu Giấy, TP Hà Nội",
-                    Provider = "Viettel",
-                    Items = new[]
-                    {
-                        new { Code = "VT-LEASED", Name = "Cước dịch vụ kênh truyền Internet Leased Line Quốc tế 200Mbps tháng 11/2026", Unit = "Tháng", Qty = 1m, Price = 12500000m, Rate = 10m },
-                        new { Code = "VT-CA-3Y", Name = "Gia hạn chữ ký số doanh nghiệp Viettel-CA gói 36 tháng", Unit = "Gói", Qty = 1m, Price = 2850000m, Rate = 10m }
-                    }
-                },
-                new
-                {
-                    Symbol = "1C26TMS",
-                    Num = "00001085",
-                    DaysAgo = 3,
-                    SellerTax = "0101243150",
-                    SellerName = "CÔNG TY CỔ PHẦN MISA",
-                    SellerAddr = "Tầng 9, Tòa nhà Technosoft, Phố Duy Tân, Phường Dịch Vọng Hậu, Quận Cầu Giấy, TP Hà Nội",
-                    Provider = "MISA",
-                    Items = new[]
-                    {
-                        new { Code = "MISA-AMIS", Name = "Bản quyền nền tảng quản trị tài chính kế toán MISA AMIS Accounting", Unit = "Gói", Qty = 1m, Price = 14900000m, Rate = 8m },
-                        new { Code = "MEINV-5000", Name = "Gói 5.000 hóa đơn điện tử MISA meInvoice tích hợp Cổng Thuế", Unit = "Gói", Qty = 1m, Price = 3200000m, Rate = 8m }
-                    }
-                },
-                new
-                {
-                    Symbol = "1C26TPL",
-                    Num = "00001086",
-                    DaysAgo = 4,
-                    SellerTax = "0100107624",
-                    SellerName = "TẬP ĐOÀN XĂNG DẦU VIỆT NAM (PETROLIMEX)",
-                    SellerAddr = "Số 1 Khâm Thiên, Phường Khâm Thiên, Quận Đống Đa, TP Hà Nội",
-                    Provider = "TCT",
-                    Items = new[]
-                    {
-                        new { Code = "RON95-V", Name = "Xăng không chì RON 95-V tiêu chuẩn Euro 5 cấp cho xe công vụ", Unit = "Lít", Qty = 450m, Price = 21400m, Rate = 10m },
-                        new { Code = "DO-0001S", Name = "Dầu Điêzen DO 0,001S-V phục vụ đội xe vận chuyển", Unit = "Lít", Qty = 600m, Price = 19200m, Rate = 10m }
-                    }
-                },
-                new
-                {
-                    Symbol = "1C26TEV",
-                    Num = "00001087",
-                    DaysAgo = 5,
-                    SellerTax = "0300942001",
-                    SellerName = "TỔNG CÔNG TY ĐIỆN LỰC TP HỒ CHÍ MINH (EVNHCMC)",
-                    SellerAddr = "35 Tôn Đức Thắng, Phường Bến Nghé, Quận 1, TP Hồ Chí Minh",
-                    Provider = "VNPT",
-                    Items = new[]
-                    {
-                        new { Code = "EVN-VP11", Name = "Điện năng tiêu thụ khối văn phòng và phòng Server kỳ 11/2026", Unit = "kWh", Qty = 4850m, Price = 2680m, Rate = 8m }
-                    }
-                },
-                new
-                {
-                    Symbol = "1C26TSX",
-                    Num = "00001088",
-                    DaysAgo = 6,
-                    SellerTax = "0315238914",
-                    SellerName = "CÔNG TY TNHH SPX EXPRESS VIỆT NAM",
-                    SellerAddr = "Tầng 28, Tòa nhà Saigon Centre 2, 67 Lê Lợi, Phường Bến Nghé, Quận 1, TP Hồ Chí Minh",
-                    Provider = "MISA",
-                    Items = new[]
-                    {
-                        new { Code = "SPX-B2B", Name = "Cước dịch vụ chuyển phát nhanh hồ sơ chứng từ và linh kiện", Unit = "Chuyến", Qty = 65m, Price = 42000m, Rate = 8m }
-                    }
-                }
-            };
-
-            var demoSoldCases = new[]
-            {
-                new
-                {
-                    Symbol = "1C26TDN",
-                    Num = "00002051",
-                    DaysAgo = 0,
-                    BuyerTax = "0100112437",
-                    BuyerName = "NGÂN HÀNG TMCP NGOẠI THƯƠNG VIỆT NAM (VIETCOMBANK)",
-                    BuyerAddr = "198 Trần Quang Khải, Phường Lý Thái Tổ, Quận Hoàn Kiếm, TP Hà Nội",
-                    Items = new[]
-                    {
-                        new { Code = "SW-API-SEC", Name = "Cung cấp gói phần mềm tích hợp đối soát dữ liệu tự động & Bảo mật API", Unit = "Gói", Qty = 1m, Price = 68000000m, Rate = 10m },
-                        new { Code = "SW-SUP-247", Name = "Dịch vụ hỗ trợ kỹ thuật vận hành hệ thống 24/7 quý IV/2026", Unit = "Quý", Qty = 1m, Price = 18000000m, Rate = 10m }
-                    }
-                },
-                new
-                {
-                    Symbol = "1C26TDN",
-                    Num = "00002052",
-                    DaysAgo = 2,
-                    BuyerTax = "0300588569",
-                    BuyerName = "CÔNG TY CỔ PHẦN SỮA VIỆT NAM (VINAMILK)",
-                    BuyerAddr = "Số 10 Tân Trào, Phường Tân Phú, Quận 7, TP Hồ Chí Minh",
-                    Items = new[]
-                    {
-                        new { Code = "ERP-MOD-INV", Name = "Triển khai phân hệ quản lý & lưu trữ hóa đơn điện tử tập trung", Unit = "Hệ thống", Qty = 1m, Price = 95000000m, Rate = 8m }
-                    }
-                },
-                new
-                {
-                    Symbol = "1C26TDN",
-                    Num = "00002053",
-                    DaysAgo = 3,
-                    BuyerTax = "0102325399",
-                    BuyerName = "CÔNG TY CỔ PHẦN HÀNG KHÔNG VIETJET",
-                    BuyerAddr = "302/3 Phố Kim Mã, Phường Ngọc Khánh, Quận Ba Đình, TP Hà Nội",
-                    Items = new[]
-                    {
-                        new { Code = "CLD-INFRA", Name = "Dịch vụ tối ưu hóa cơ sở dữ liệu và hạ tầng máy chủ đám mây", Unit = "Gói", Qty = 1m, Price = 54000000m, Rate = 10m }
-                    }
-                },
-                new
-                {
-                    Symbol = "1C26TDN",
-                    Num = "00002054",
-                    DaysAgo = 5,
-                    BuyerTax = "0101245486",
-                    BuyerName = "TẬP ĐOÀN VINGROUP - CÔNG TY CP",
-                    BuyerAddr = "Số 7 Đường Bằng Lăng 1, Khu đô thị Vinhomes Riverside, Quận Long Biên, TP Hà Nội",
-                    Items = new[]
-                    {
-                        new { Code = "NET-SEC-01", Name = "Cung cấp giải pháp giám sát an toàn thông tin và sao lưu dữ liệu doanh nghiệp", Unit = "Gói", Qty = 2m, Price = 42500000m, Rate = 10m }
-                    }
-                }
-            };
-
-            foreach (var comp in activeCompanies)
-            {
-                bool alreadyHasExtraBatch = await context.Invoices
-                    .AnyAsync(i => i.TaxAccountId == comp.Id && i.InvoiceSymbol == "1C26TGN");
-                if (alreadyHasExtraBatch) continue;
-
-                var newInvoices = new List<Invoice>();
-
-                foreach (var p in demoPurchaseCases)
-                {
-                    var issueDate = now.AddDays(-p.DaysAgo);
-                    var cqtCode = $"0048{random.Next(100000, 999999)}B1928EF{random.Next(10, 99)}";
-                    var inv = new Invoice
-                    {
-                        TaxAccountId = comp.Id,
-                        TemplateCode = "1",
-                        InvoiceSymbol = p.Symbol,
-                        InvoiceNumber = p.Num,
-                        IssueDate = issueDate,
-                        SignedDate = issueDate,
-                        SellerTaxCode = p.SellerTax,
-                        SellerName = p.SellerName,
-                        SellerAddress = p.SellerAddr,
-                        BuyerTaxCode = comp.TaxCode,
-                        BuyerName = comp.CompanyName,
-                        BuyerAddress = comp.Address,
-                        InvoiceType = "MuaVao",
-                        HasTaxCode = true,
-                        IsCashRegister = false,
-                        TaxAuthorityCode = cqtCode,
-                        LookupCode = cqtCode,
-                        Status = "Hóa đơn mới",
-                        VerificationResult = "Đã cấp mã hoá đơn",
-                        PaymentMethod = "CK",
-                        Currency = "VND",
-                        ExchangeRate = 1,
-                        InvoiceProperty = "Hàng hoá/dịch vụ",
-                        SourceProvider = p.Provider,
-                        ImportedAt = issueDate.AddHours(9),
-                        IsReconciled = true,
-                        ReconciledRefNo = $"UNC-2026/11/{p.Num[^3..]}",
-                        ReconciledAt = issueDate.AddHours(15),
-                        RiskLevel = "Normal"
-                    };
-
-                    decimal sub = 0, tax = 0;
-                    int lineNo = 1;
-                    foreach (var item in p.Items)
-                    {
-                        decimal amt = Math.Round(item.Qty * item.Price, 0);
-                        decimal tAmt = Math.Round(amt * (item.Rate / 100m), 0);
-                        sub += amt;
-                        tax += tAmt;
-
-                        inv.Details.Add(new InvoiceDetail
-                        {
-                            LineNumber = lineNo++,
-                            ItemCode = item.Code,
-                            ItemName = item.Name,
-                            Unit = item.Unit,
-                            Quantity = item.Qty,
-                            UnitPrice = item.Price,
-                            AmountBeforeTax = amt,
-                            TaxRate = item.Rate,
-                            TaxAmount = tAmt,
-                            TotalAmount = amt + tAmt,
-                            AmountBeforeTaxForeign = amt,
-                            TaxAmountForeign = tAmt,
-                            TotalAmountForeign = amt + tAmt,
-                            AmountBeforeTaxVnd = amt,
-                            TaxAmountVnd = tAmt,
-                            TotalAmountVnd = amt + tAmt
-                        });
-                    }
-
-                    inv.AmountBeforeTax = sub;
-                    inv.TaxAmount = tax;
-                    inv.TotalAmount = sub + tax;
-                    inv.AmountBeforeTaxVnd = sub;
-                    inv.TaxAmountVnd = tax;
-                    inv.TotalAmountVnd = sub + tax;
-
-                    newInvoices.Add(inv);
-                }
-
-                foreach (var s in demoSoldCases)
-                {
-                    var issueDate = now.AddDays(-s.DaysAgo);
-                    var cqtCode = $"0052{random.Next(100000, 999999)}C8841FA{random.Next(10, 99)}";
-                    var inv = new Invoice
-                    {
-                        TaxAccountId = comp.Id,
-                        TemplateCode = "1",
-                        InvoiceSymbol = s.Symbol,
-                        InvoiceNumber = s.Num,
-                        IssueDate = issueDate,
-                        SignedDate = issueDate,
-                        SellerTaxCode = comp.TaxCode,
-                        SellerName = comp.CompanyName,
-                        SellerAddress = comp.Address,
-                        BuyerTaxCode = s.BuyerTax,
-                        BuyerName = s.BuyerName,
-                        BuyerAddress = s.BuyerAddr,
-                        InvoiceType = "BanRa",
-                        HasTaxCode = true,
-                        IsCashRegister = false,
-                        TaxAuthorityCode = cqtCode,
-                        LookupCode = cqtCode,
-                        Status = "Hóa đơn mới",
-                        VerificationResult = "Đã cấp mã hoá đơn",
-                        PaymentMethod = "CK",
-                        Currency = "VND",
-                        ExchangeRate = 1,
-                        InvoiceProperty = "Hàng hoá/dịch vụ",
-                        SourceProvider = "MISA",
-                        ImportedAt = issueDate.AddHours(10),
-                        IsReconciled = true,
-                        ReconciledRefNo = $"BC-2026/11/{s.Num[^3..]}",
-                        ReconciledAt = issueDate.AddHours(16),
-                        RiskLevel = "Normal"
-                    };
-
-                    decimal sub = 0, tax = 0;
-                    int lineNo = 1;
-                    foreach (var item in s.Items)
-                    {
-                        decimal amt = Math.Round(item.Qty * item.Price, 0);
-                        decimal tAmt = Math.Round(amt * (item.Rate / 100m), 0);
-                        sub += amt;
-                        tax += tAmt;
-
-                        inv.Details.Add(new InvoiceDetail
-                        {
-                            LineNumber = lineNo++,
-                            ItemCode = item.Code,
-                            ItemName = item.Name,
-                            Unit = item.Unit,
-                            Quantity = item.Qty,
-                            UnitPrice = item.Price,
-                            AmountBeforeTax = amt,
-                            TaxRate = item.Rate,
-                            TaxAmount = tAmt,
-                            TotalAmount = amt + tAmt,
-                            AmountBeforeTaxForeign = amt,
-                            TaxAmountForeign = tAmt,
-                            TotalAmountForeign = amt + tAmt,
-                            AmountBeforeTaxVnd = amt,
-                            TaxAmountVnd = tAmt,
-                            TotalAmountVnd = amt + tAmt
-                        });
-                    }
-
-                    inv.AmountBeforeTax = sub;
-                    inv.TaxAmount = tax;
-                    inv.TotalAmount = sub + tax;
-                    inv.AmountBeforeTaxVnd = sub;
-                    inv.TaxAmountVnd = tax;
-                    inv.TotalAmountVnd = sub + tax;
-
-                    newInvoices.Add(inv);
-                }
-
-                context.Invoices.AddRange(newInvoices);
-                anyAdded = true;
-            }
-
-            if (anyAdded)
-            {
-                await context.SaveChangesAsync();
             }
         }
 
@@ -1321,7 +867,7 @@ IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_InvoiceDetails_Invoice
                     }
 
                     // Đảm bảo các trường mở rộng luôn có giá trị chuẩn chỉnh
-                    if (string.IsNullOrEmpty(inv.TemplateCode)) { inv.TemplateCode = inv.InvoiceSymbol.Length >= 7 && char.IsDigit(inv.InvoiceSymbol[0]) ? inv.InvoiceSymbol[0].ToString() : "1"; modified = true; }
+                    if (string.IsNullOrEmpty(inv.TemplateCode)) { inv.TemplateCode = inv.InvoiceSymbol?.Length >= 7 && char.IsDigit(inv.InvoiceSymbol[0]) ? inv.InvoiceSymbol[0].ToString() : "1"; modified = true; }
                     if (!inv.SignedDate.HasValue) { inv.SignedDate = inv.IssueDate; modified = true; }
                     if (string.IsNullOrEmpty(inv.Currency)) { inv.Currency = "VND"; modified = true; }
                     if (inv.ExchangeRate <= 0) { inv.ExchangeRate = 1; modified = true; }
@@ -1372,6 +918,770 @@ IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_InvoiceDetails_Invoice
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"Lỗi khi tự động chuẩn hóa hóa đơn: {ex.Message}");
+            }
+        }
+
+        private static async Task EnsureHouseholdTablesAsync(ApplicationDbContext context)
+        {
+            try
+            {
+                if (context.Database.IsSqlServer())
+                {
+                    var sql = @"
+IF OBJECT_ID('HouseholdTaxRuleConfigs', 'U') IS NULL
+CREATE TABLE [HouseholdTaxRuleConfigs] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [GroupCode] nvarchar(30) NOT NULL,
+    [GroupName] nvarchar(150) NOT NULL,
+    [ThresholdFrom] decimal(18,2) NOT NULL DEFAULT 0,
+    [ThresholdTo] decimal(18,2) NULL,
+    [MethodCode] nvarchar(50) NOT NULL,
+    [MethodName] nvarchar(255) NOT NULL,
+    [VatFormulaDescription] nvarchar(255) NULL,
+    [PitFormulaDescription] nvarchar(255) NULL,
+    [PitRate] decimal(5,2) NOT NULL DEFAULT 0,
+    [EffectiveFrom] datetime2 NOT NULL DEFAULT '2022-01-01',
+    [EffectiveTo] datetime2 NULL,
+    [LegalBasis] nvarchar(255) NULL,
+    [IsActive] bit NOT NULL DEFAULT 1,
+    [DisplayOrder] int NOT NULL DEFAULT 0
+);
+
+IF OBJECT_ID('IndustryRateConfigs', 'U') IS NULL
+CREATE TABLE [IndustryRateConfigs] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [IndustryCode] nvarchar(50) NOT NULL,
+    [IndustryName] nvarchar(255) NOT NULL,
+    [VatRate] decimal(5,2) NOT NULL DEFAULT 0,
+    [PitRate] decimal(5,2) NOT NULL DEFAULT 0,
+    [Description] nvarchar(500) NULL,
+    [EffectiveFrom] datetime2 NOT NULL DEFAULT '2021-08-01',
+    [EffectiveTo] datetime2 NULL,
+    [LegalBasis] nvarchar(255) NULL,
+    [IsActive] bit NOT NULL DEFAULT 1,
+    [DisplayOrder] int NOT NULL DEFAULT 0
+);
+
+IF OBJECT_ID('LedgerAssignmentConfigs', 'U') IS NULL
+CREATE TABLE [LedgerAssignmentConfigs] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [TargetGroupOrMethod] nvarchar(30) NOT NULL,
+    [LedgerCode] nvarchar(30) NOT NULL,
+    [LedgerName] nvarchar(255) NOT NULL,
+    [Purpose] nvarchar(500) NULL,
+    [LegalBasis] nvarchar(255) NULL,
+    [IsMandatory] bit NOT NULL DEFAULT 1,
+    [DisplayOrder] int NOT NULL DEFAULT 0
+);
+
+IF OBJECT_ID('HouseholdBusinessProfiles', 'U') IS NULL
+CREATE TABLE [HouseholdBusinessProfiles] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [TaxAccountId] int NOT NULL,
+    [OwnerName] nvarchar(150) NOT NULL,
+    [IdNumber] nvarchar(20) NOT NULL,
+    [BusinessStartDate] datetime2 NULL,
+    [TaxAuthority] nvarchar(255) NULL,
+    [EstimatedAnnualRevenue] decimal(18,2) NOT NULL DEFAULT 0,
+    [PreviousYearRevenue] decimal(18,2) NOT NULL DEFAULT 0,
+    [SelectedGroup] nvarchar(30) NOT NULL DEFAULT 'Nhom2',
+    [SelectedMethod] nvarchar(50) NOT NULL DEFAULT 'PP1_TyLe',
+    [HasOtherTaxes] bit NOT NULL DEFAULT 0,
+    [TaxDeclarationPeriod] nvarchar(30) NOT NULL DEFAULT 'Quarter',
+    [TaxDeclarationForm] nvarchar(50) NOT NULL DEFAULT '01/CNKD',
+    [MethodStabilityYears] int NOT NULL DEFAULT 2,
+    [MethodEffectiveFrom] datetime2 NOT NULL DEFAULT GETDATE(),
+    [Notes] nvarchar(500) NULL,
+    [CreatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
+    [UpdatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT [FK_HouseholdBusinessProfiles_TaxAccounts] FOREIGN KEY ([TaxAccountId]) REFERENCES [TaxAccounts]([Id]) ON DELETE CASCADE
+);
+
+IF OBJECT_ID('HouseholdBusinessIndustries', 'U') IS NULL
+CREATE TABLE [HouseholdBusinessIndustries] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [HouseholdProfileId] int NOT NULL,
+    [IndustryCode] nvarchar(50) NOT NULL,
+    [IndustryName] nvarchar(255) NOT NULL,
+    [VatRate] decimal(5,2) NOT NULL DEFAULT 0,
+    [PitRate] decimal(5,2) NOT NULL DEFAULT 0,
+    [RevenuePercentageEstimate] decimal(5,2) NULL,
+    CONSTRAINT [FK_HouseholdBusinessIndustries_HouseholdBusinessProfiles] FOREIGN KEY ([HouseholdProfileId]) REFERENCES [HouseholdBusinessProfiles]([Id]) ON DELETE CASCADE
+);
+
+IF OBJECT_ID('HouseholdGroupChangeLogs', 'U') IS NULL
+CREATE TABLE [HouseholdGroupChangeLogs] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [HouseholdProfileId] int NOT NULL,
+    [FromGroup] nvarchar(30) NOT NULL,
+    [ToGroup] nvarchar(30) NOT NULL,
+    [FromMethod] nvarchar(50) NULL,
+    [ToMethod] nvarchar(50) NULL,
+    [EffectiveDate] datetime2 NOT NULL DEFAULT GETDATE(),
+    [Reason] nvarchar(500) NULL,
+    [ChangedBy] nvarchar(100) NULL,
+    [CreatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT [FK_HouseholdGroupChangeLogs_HouseholdBusinessProfiles] FOREIGN KEY ([HouseholdProfileId]) REFERENCES [HouseholdBusinessProfiles]([Id]) ON DELETE CASCADE
+);
+
+-- Mở rộng các bảng cho MASTER SPECIFICATION 2026 (TT 152/2025/TT-BTC)
+IF COL_LENGTH('HouseholdBusinessProfiles', 'BusinessStatus') IS NULL
+    ALTER TABLE [HouseholdBusinessProfiles] ADD [BusinessStatus] nvarchar(30) NOT NULL DEFAULT 'Active';
+IF COL_LENGTH('HouseholdBusinessProfiles', 'HasECommerce') IS NULL
+    ALTER TABLE [HouseholdBusinessProfiles] ADD [HasECommerce] bit NOT NULL DEFAULT 0;
+IF COL_LENGTH('HouseholdBusinessProfiles', 'HasThirdPartyWithholding') IS NULL
+    ALTER TABLE [HouseholdBusinessProfiles] ADD [HasThirdPartyWithholding] bit NOT NULL DEFAULT 0;
+IF COL_LENGTH('HouseholdBusinessProfiles', 'DeductionThresholdAnnual') IS NULL
+    ALTER TABLE [HouseholdBusinessProfiles] ADD [DeductionThresholdAnnual] decimal(18,2) NOT NULL DEFAULT 500000000;
+
+IF OBJECT_ID('HouseholdLocations', 'U') IS NULL
+CREATE TABLE [HouseholdLocations] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [HouseholdProfileId] int NOT NULL,
+    [LocationCode] nvarchar(50) NOT NULL,
+    [LocationName] nvarchar(255) NOT NULL,
+    [Address] nvarchar(255) NOT NULL,
+    [ProvinceCity] nvarchar(100) NULL,
+    [District] nvarchar(100) NULL,
+    [Ward] nvarchar(100) NULL,
+    [HeadPersonName] nvarchar(150) NULL,
+    [PhoneNumber] nvarchar(30) NULL,
+    [IsPrimary] bit NOT NULL DEFAULT 0,
+    [IsActive] bit NOT NULL DEFAULT 1,
+    [CreatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT [FK_HouseholdLocations_HouseholdBusinessProfiles] FOREIGN KEY ([HouseholdProfileId]) REFERENCES [HouseholdBusinessProfiles]([Id]) ON DELETE CASCADE
+);
+
+IF OBJECT_ID('HouseholdRevenueChannels', 'U') IS NULL
+CREATE TABLE [HouseholdRevenueChannels] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [HouseholdProfileId] int NOT NULL,
+    [LocationId] int NULL,
+    [ChannelType] nvarchar(50) NOT NULL,
+    [ChannelName] nvarchar(255) NOT NULL,
+    [AccountNumberOrShopId] nvarchar(100) NULL,
+    [IsActive] bit NOT NULL DEFAULT 1,
+    [CreatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT [FK_HouseholdRevenueChannels_HouseholdBusinessProfiles] FOREIGN KEY ([HouseholdProfileId]) REFERENCES [HouseholdBusinessProfiles]([Id]) ON DELETE CASCADE
+);
+
+IF OBJECT_ID('HouseholdRevenueEntries', 'U') IS NULL
+CREATE TABLE [HouseholdRevenueEntries] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [HouseholdProfileId] int NOT NULL,
+    [LocationId] int NULL,
+    [ChannelId] int NULL,
+    [TransactionDate] datetime2 NOT NULL,
+    [DocumentNo] nvarchar(100) NOT NULL,
+    [DocumentType] nvarchar(50) NOT NULL,
+    [IndustryCode] nvarchar(50) NOT NULL,
+    [CustomerName] nvarchar(255) NULL,
+    [CustomerTaxCode] nvarchar(20) NULL,
+    [GrossRevenue] decimal(18,2) NOT NULL DEFAULT 0,
+    [DeductionAmount] decimal(18,2) NOT NULL DEFAULT 0,
+    [TaxableRevenue] decimal(18,2) NOT NULL DEFAULT 0,
+    [VatRate] decimal(5,2) NOT NULL DEFAULT 0,
+    [VatAmount] decimal(18,2) NOT NULL DEFAULT 0,
+    [PitRate] decimal(5,2) NOT NULL DEFAULT 0,
+    [PitAmount] decimal(18,2) NOT NULL DEFAULT 0,
+    [IsFromInvoice] bit NOT NULL DEFAULT 0,
+    [InvoiceId] int NULL,
+    [DeduplicationHash] nvarchar(64) NULL,
+    [IsThirdPartyWithheld] bit NOT NULL DEFAULT 0,
+    [WithholdingPartnerName] nvarchar(255) NULL,
+    [WithholdingPartnerTaxCode] nvarchar(20) NULL,
+    [WithheldVatAmount] decimal(18,2) NOT NULL DEFAULT 0,
+    [WithheldPitAmount] decimal(18,2) NOT NULL DEFAULT 0,
+    [Note] nvarchar(500) NULL,
+    [CreatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT [FK_HouseholdRevenueEntries_HouseholdBusinessProfiles] FOREIGN KEY ([HouseholdProfileId]) REFERENCES [HouseholdBusinessProfiles]([Id]) ON DELETE CASCADE
+);
+
+IF OBJECT_ID('HouseholdExpenseItems', 'U') IS NULL
+CREATE TABLE [HouseholdExpenseItems] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [HouseholdProfileId] int NOT NULL,
+    [LocationId] int NULL,
+    [ExpenseDate] datetime2 NOT NULL,
+    [ExpenseCategory] nvarchar(50) NOT NULL,
+    [Description] nvarchar(500) NOT NULL,
+    [Amount] decimal(18,2) NOT NULL DEFAULT 0,
+    [VatAmount] decimal(18,2) NOT NULL DEFAULT 0,
+    [PaymentMethod] nvarchar(50) NOT NULL DEFAULT 'BankTransfer',
+    [HasNonCashPaymentProof] bit NOT NULL DEFAULT 1,
+    [InvoiceSymbol] nvarchar(20) NULL,
+    [InvoiceNumber] nvarchar(20) NULL,
+    [InvoiceIssueDate] datetime2 NULL,
+    [SellerTaxCode] nvarchar(20) NULL,
+    [SellerName] nvarchar(255) NULL,
+    [VerificationStatus] nvarchar(50) NOT NULL DEFAULT 'PendingVerification',
+    [UnqualifiedReason] nvarchar(500) NULL,
+    [ReviewerNote] nvarchar(500) NULL,
+    [ReviewedBy] nvarchar(100) NULL,
+    [ReviewedAt] datetime2 NULL,
+    [CreatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT [FK_HouseholdExpenseItems_HouseholdBusinessProfiles] FOREIGN KEY ([HouseholdProfileId]) REFERENCES [HouseholdBusinessProfiles]([Id]) ON DELETE CASCADE
+);
+
+IF OBJECT_ID('HouseholdInventoryItems', 'U') IS NULL
+CREATE TABLE [HouseholdInventoryItems] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [HouseholdProfileId] int NOT NULL,
+    [ItemCode] nvarchar(50) NOT NULL,
+    [ItemName] nvarchar(255) NOT NULL,
+    [Unit] nvarchar(50) NULL,
+    [Category] nvarchar(50) NULL,
+    [OpeningQuantity] decimal(18,4) NOT NULL DEFAULT 0,
+    [OpeningValue] decimal(18,2) NOT NULL DEFAULT 0,
+    [CurrentQuantity] decimal(18,4) NOT NULL DEFAULT 0,
+    [CurrentValue] decimal(18,2) NOT NULL DEFAULT 0,
+    [IsActive] bit NOT NULL DEFAULT 1,
+    [CreatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT [FK_HouseholdInventoryItems_HouseholdBusinessProfiles] FOREIGN KEY ([HouseholdProfileId]) REFERENCES [HouseholdBusinessProfiles]([Id]) ON DELETE CASCADE
+);
+
+IF OBJECT_ID('HouseholdInventoryTransactions', 'U') IS NULL
+CREATE TABLE [HouseholdInventoryTransactions] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [HouseholdProfileId] int NOT NULL,
+    [InventoryItemId] int NOT NULL,
+    [LocationId] int NULL,
+    [TransactionDate] datetime2 NOT NULL,
+    [TransactionType] nvarchar(50) NOT NULL,
+    [DocumentNo] nvarchar(100) NOT NULL,
+    [Quantity] decimal(18,4) NOT NULL DEFAULT 0,
+    [UnitPrice] decimal(18,2) NOT NULL DEFAULT 0,
+    [TotalAmount] decimal(18,2) NOT NULL DEFAULT 0,
+    [Note] nvarchar(500) NULL,
+    [CreatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT [FK_HouseholdInventoryTransactions_HouseholdInventoryItems] FOREIGN KEY ([InventoryItemId]) REFERENCES [HouseholdInventoryItems]([Id]) ON DELETE CASCADE
+);
+
+IF OBJECT_ID('HouseholdLedgerEntries', 'U') IS NULL
+CREATE TABLE [HouseholdLedgerEntries] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [HouseholdProfileId] int NOT NULL,
+    [LocationId] int NULL,
+    [LedgerCode] nvarchar(20) NOT NULL,
+    [TransactionDate] datetime2 NOT NULL,
+    [DocumentNo] nvarchar(100) NOT NULL,
+    [DocumentDate] datetime2 NOT NULL,
+    [Description] nvarchar(500) NOT NULL,
+    [IndustryCode] nvarchar(50) NULL,
+    [RevenueAmount] decimal(18,2) NOT NULL DEFAULT 0,
+    [ExpenseAmount] decimal(18,2) NOT NULL DEFAULT 0,
+    [CashIn] decimal(18,2) NOT NULL DEFAULT 0,
+    [CashOut] decimal(18,2) NOT NULL DEFAULT 0,
+    [BankIn] decimal(18,2) NOT NULL DEFAULT 0,
+    [BankOut] decimal(18,2) NOT NULL DEFAULT 0,
+    [TaxPayable] decimal(18,2) NOT NULL DEFAULT 0,
+    [TaxPaid] decimal(18,2) NOT NULL DEFAULT 0,
+    [TaxType] nvarchar(30) NULL,
+    [CreatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT [FK_HouseholdLedgerEntries_HouseholdBusinessProfiles] FOREIGN KEY ([HouseholdProfileId]) REFERENCES [HouseholdBusinessProfiles]([Id]) ON DELETE CASCADE
+);
+
+IF OBJECT_ID('HouseholdTaxDeclarations', 'U') IS NULL
+CREATE TABLE [HouseholdTaxDeclarations] (
+    [Id] int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [HouseholdProfileId] int NOT NULL,
+    [DeclarationForm] nvarchar(50) NOT NULL,
+    [TaxPeriodType] nvarchar(30) NOT NULL,
+    [TaxPeriod] nvarchar(30) NOT NULL,
+    [Year] int NOT NULL DEFAULT 2026,
+    [IsFirstSubmission] bit NOT NULL DEFAULT 1,
+    [AdditionalTimes] int NOT NULL DEFAULT 0,
+    [FormVersion] nvarchar(50) NULL,
+    [RuleSetVersion] nvarchar(50) NULL,
+    [TotalGrossRevenue] decimal(18,2) NOT NULL DEFAULT 0,
+    [TotalTaxableRevenue] decimal(18,2) NOT NULL DEFAULT 0,
+    [TotalVatPayable] decimal(18,2) NOT NULL DEFAULT 0,
+    [TotalPitPayable] decimal(18,2) NOT NULL DEFAULT 0,
+    [TotalWithheldTax] decimal(18,2) NOT NULL DEFAULT 0,
+    [RemainingVatToPay] decimal(18,2) NOT NULL DEFAULT 0,
+    [RemainingPitToPay] decimal(18,2) NOT NULL DEFAULT 0,
+    [Status] nvarchar(50) NOT NULL DEFAULT 'Draft',
+    [XmlPayload] nvarchar(max) NULL,
+    [SubmissionReferenceCode] nvarchar(100) NULL,
+    [SubmissionDate] datetime2 NULL,
+    [SubmissionResponse] nvarchar(500) NULL,
+    [CreatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
+    [UpdatedAt] datetime2 NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT [FK_HouseholdTaxDeclarations_HouseholdBusinessProfiles] FOREIGN KEY ([HouseholdProfileId]) REFERENCES [HouseholdBusinessProfiles]([Id]) ON DELETE CASCADE
+);
+";
+                    await context.Database.ExecuteSqlRawAsync(sql);
+                }
+                else if (context.Database.IsSqlite())
+                {
+                    // SQLite: EnsureCreated đã tự tạo nếu dùng model, hoặc execute DDL nếu chưa có
+                    var sqliteSql = @"
+CREATE TABLE IF NOT EXISTS HouseholdTaxRuleConfigs (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    GroupCode TEXT NOT NULL,
+    GroupName TEXT NOT NULL,
+    ThresholdFrom NUMERIC NOT NULL DEFAULT 0,
+    ThresholdTo NUMERIC NULL,
+    MethodCode TEXT NOT NULL,
+    MethodName TEXT NOT NULL,
+    VatFormulaDescription TEXT NULL,
+    PitFormulaDescription TEXT NULL,
+    PitRate NUMERIC NOT NULL DEFAULT 0,
+    EffectiveFrom TEXT NOT NULL,
+    EffectiveTo TEXT NULL,
+    LegalBasis TEXT NULL,
+    IsActive INTEGER NOT NULL DEFAULT 1,
+    DisplayOrder INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS IndustryRateConfigs (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    IndustryCode TEXT NOT NULL,
+    IndustryName TEXT NOT NULL,
+    VatRate NUMERIC NOT NULL DEFAULT 0,
+    PitRate NUMERIC NOT NULL DEFAULT 0,
+    Description TEXT NULL,
+    EffectiveFrom TEXT NOT NULL,
+    EffectiveTo TEXT NULL,
+    LegalBasis TEXT NULL,
+    IsActive INTEGER NOT NULL DEFAULT 1,
+    DisplayOrder INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS LedgerAssignmentConfigs (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    TargetGroupOrMethod TEXT NOT NULL,
+    LedgerCode TEXT NOT NULL,
+    LedgerName TEXT NOT NULL,
+    Purpose TEXT NULL,
+    LegalBasis TEXT NULL,
+    IsMandatory INTEGER NOT NULL DEFAULT 1,
+    DisplayOrder INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS HouseholdBusinessProfiles (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    TaxAccountId INTEGER NOT NULL,
+    OwnerName TEXT NOT NULL,
+    IdNumber TEXT NOT NULL,
+    BusinessStartDate TEXT NULL,
+    TaxAuthority TEXT NULL,
+    EstimatedAnnualRevenue NUMERIC NOT NULL DEFAULT 0,
+    PreviousYearRevenue NUMERIC NOT NULL DEFAULT 0,
+    SelectedGroup TEXT NOT NULL DEFAULT 'Nhom2',
+    SelectedMethod TEXT NOT NULL DEFAULT 'PP1_TyLe',
+    HasOtherTaxes INTEGER NOT NULL DEFAULT 0,
+    TaxDeclarationPeriod TEXT NOT NULL DEFAULT 'Quarter',
+    TaxDeclarationForm TEXT NOT NULL DEFAULT '01/CNKD',
+    MethodStabilityYears INTEGER NOT NULL DEFAULT 2,
+    MethodEffectiveFrom TEXT NOT NULL,
+    Notes TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    UpdatedAt TEXT NOT NULL,
+    FOREIGN KEY (TaxAccountId) REFERENCES TaxAccounts(Id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS HouseholdBusinessIndustries (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    HouseholdProfileId INTEGER NOT NULL,
+    IndustryCode TEXT NOT NULL,
+    IndustryName TEXT NOT NULL,
+    VatRate NUMERIC NOT NULL DEFAULT 0,
+    PitRate NUMERIC NOT NULL DEFAULT 0,
+    RevenuePercentageEstimate NUMERIC NULL,
+    FOREIGN KEY (HouseholdProfileId) REFERENCES HouseholdBusinessProfiles(Id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS HouseholdGroupChangeLogs (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    HouseholdProfileId INTEGER NOT NULL,
+    FromGroup TEXT NOT NULL,
+    ToGroup TEXT NOT NULL,
+    FromMethod TEXT NULL,
+    ToMethod TEXT NULL,
+    EffectiveDate TEXT NOT NULL,
+    Reason TEXT NULL,
+    ChangedBy TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    FOREIGN KEY (HouseholdProfileId) REFERENCES HouseholdBusinessProfiles(Id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS HouseholdLocations (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    HouseholdProfileId INTEGER NOT NULL,
+    LocationCode TEXT NOT NULL,
+    LocationName TEXT NOT NULL,
+    Address TEXT NOT NULL,
+    ProvinceCity TEXT NULL,
+    District TEXT NULL,
+    Ward TEXT NULL,
+    HeadPersonName TEXT NULL,
+    PhoneNumber TEXT NULL,
+    IsPrimary INTEGER NOT NULL DEFAULT 0,
+    IsActive INTEGER NOT NULL DEFAULT 1,
+    CreatedAt TEXT NOT NULL,
+    FOREIGN KEY (HouseholdProfileId) REFERENCES HouseholdBusinessProfiles(Id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS HouseholdRevenueChannels (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    HouseholdProfileId INTEGER NOT NULL,
+    LocationId INTEGER NULL,
+    ChannelType TEXT NOT NULL,
+    ChannelName TEXT NOT NULL,
+    AccountNumberOrShopId TEXT NULL,
+    IsActive INTEGER NOT NULL DEFAULT 1,
+    CreatedAt TEXT NOT NULL,
+    FOREIGN KEY (HouseholdProfileId) REFERENCES HouseholdBusinessProfiles(Id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS HouseholdRevenueEntries (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    HouseholdProfileId INTEGER NOT NULL,
+    LocationId INTEGER NULL,
+    ChannelId INTEGER NULL,
+    TransactionDate TEXT NOT NULL,
+    DocumentNo TEXT NOT NULL,
+    DocumentType TEXT NOT NULL,
+    IndustryCode TEXT NOT NULL,
+    CustomerName TEXT NULL,
+    CustomerTaxCode TEXT NULL,
+    GrossRevenue NUMERIC NOT NULL DEFAULT 0,
+    DeductionAmount NUMERIC NOT NULL DEFAULT 0,
+    TaxableRevenue NUMERIC NOT NULL DEFAULT 0,
+    VatRate NUMERIC NOT NULL DEFAULT 0,
+    VatAmount NUMERIC NOT NULL DEFAULT 0,
+    PitRate NUMERIC NOT NULL DEFAULT 0,
+    PitAmount NUMERIC NOT NULL DEFAULT 0,
+    IsFromInvoice INTEGER NOT NULL DEFAULT 0,
+    InvoiceId INTEGER NULL,
+    DeduplicationHash TEXT NULL,
+    IsThirdPartyWithheld INTEGER NOT NULL DEFAULT 0,
+    WithholdingPartnerName TEXT NULL,
+    WithholdingPartnerTaxCode TEXT NULL,
+    WithheldVatAmount NUMERIC NOT NULL DEFAULT 0,
+    WithheldPitAmount NUMERIC NOT NULL DEFAULT 0,
+    Note TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    FOREIGN KEY (HouseholdProfileId) REFERENCES HouseholdBusinessProfiles(Id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS HouseholdExpenseItems (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    HouseholdProfileId INTEGER NOT NULL,
+    LocationId INTEGER NULL,
+    ExpenseDate TEXT NOT NULL,
+    ExpenseCategory TEXT NOT NULL,
+    Description TEXT NOT NULL,
+    Amount NUMERIC NOT NULL DEFAULT 0,
+    VatAmount NUMERIC NOT NULL DEFAULT 0,
+    PaymentMethod TEXT NOT NULL DEFAULT 'BankTransfer',
+    HasNonCashPaymentProof INTEGER NOT NULL DEFAULT 1,
+    InvoiceSymbol TEXT NULL,
+    InvoiceNumber TEXT NULL,
+    InvoiceIssueDate TEXT NULL,
+    SellerTaxCode TEXT NULL,
+    SellerName TEXT NULL,
+    VerificationStatus TEXT NOT NULL DEFAULT 'PendingVerification',
+    UnqualifiedReason TEXT NULL,
+    ReviewerNote TEXT NULL,
+    ReviewedBy TEXT NULL,
+    ReviewedAt TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    FOREIGN KEY (HouseholdProfileId) REFERENCES HouseholdBusinessProfiles(Id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS HouseholdInventoryItems (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    HouseholdProfileId INTEGER NOT NULL,
+    ItemCode TEXT NOT NULL,
+    ItemName TEXT NOT NULL,
+    Unit TEXT NULL,
+    Category TEXT NULL,
+    OpeningQuantity NUMERIC NOT NULL DEFAULT 0,
+    OpeningValue NUMERIC NOT NULL DEFAULT 0,
+    CurrentQuantity NUMERIC NOT NULL DEFAULT 0,
+    CurrentValue NUMERIC NOT NULL DEFAULT 0,
+    IsActive INTEGER NOT NULL DEFAULT 1,
+    CreatedAt TEXT NOT NULL,
+    FOREIGN KEY (HouseholdProfileId) REFERENCES HouseholdBusinessProfiles(Id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS HouseholdInventoryTransactions (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    HouseholdProfileId INTEGER NOT NULL,
+    InventoryItemId INTEGER NOT NULL,
+    LocationId INTEGER NULL,
+    TransactionDate TEXT NOT NULL,
+    TransactionType TEXT NOT NULL,
+    DocumentNo TEXT NOT NULL,
+    Quantity NUMERIC NOT NULL DEFAULT 0,
+    UnitPrice NUMERIC NOT NULL DEFAULT 0,
+    TotalAmount NUMERIC NOT NULL DEFAULT 0,
+    Note TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    FOREIGN KEY (InventoryItemId) REFERENCES HouseholdInventoryItems(Id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS HouseholdLedgerEntries (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    HouseholdProfileId INTEGER NOT NULL,
+    LocationId INTEGER NULL,
+    LedgerCode TEXT NOT NULL,
+    TransactionDate TEXT NOT NULL,
+    DocumentNo TEXT NOT NULL,
+    DocumentDate TEXT NOT NULL,
+    Description TEXT NOT NULL,
+    IndustryCode TEXT NULL,
+    RevenueAmount NUMERIC NOT NULL DEFAULT 0,
+    ExpenseAmount NUMERIC NOT NULL DEFAULT 0,
+    CashIn NUMERIC NOT NULL DEFAULT 0,
+    CashOut NUMERIC NOT NULL DEFAULT 0,
+    BankIn NUMERIC NOT NULL DEFAULT 0,
+    BankOut NUMERIC NOT NULL DEFAULT 0,
+    TaxPayable NUMERIC NOT NULL DEFAULT 0,
+    TaxPaid NUMERIC NOT NULL DEFAULT 0,
+    TaxType TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    FOREIGN KEY (HouseholdProfileId) REFERENCES HouseholdBusinessProfiles(Id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS HouseholdTaxDeclarations (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    HouseholdProfileId INTEGER NOT NULL,
+    DeclarationForm TEXT NOT NULL,
+    TaxPeriodType TEXT NOT NULL,
+    TaxPeriod TEXT NOT NULL,
+    Year INTEGER NOT NULL DEFAULT 2026,
+    IsFirstSubmission INTEGER NOT NULL DEFAULT 1,
+    AdditionalTimes INTEGER NOT NULL DEFAULT 0,
+    FormVersion TEXT NULL,
+    RuleSetVersion TEXT NULL,
+    TotalGrossRevenue NUMERIC NOT NULL DEFAULT 0,
+    TotalTaxableRevenue NUMERIC NOT NULL DEFAULT 0,
+    TotalVatPayable NUMERIC NOT NULL DEFAULT 0,
+    TotalPitPayable NUMERIC NOT NULL DEFAULT 0,
+    TotalWithheldTax NUMERIC NOT NULL DEFAULT 0,
+    RemainingVatToPay NUMERIC NOT NULL DEFAULT 0,
+    RemainingPitToPay NUMERIC NOT NULL DEFAULT 0,
+    Status TEXT NOT NULL DEFAULT 'Draft',
+    XmlPayload TEXT NULL,
+    SubmissionReferenceCode TEXT NULL,
+    SubmissionDate TEXT NULL,
+    SubmissionResponse TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    UpdatedAt TEXT NOT NULL,
+    FOREIGN KEY (HouseholdProfileId) REFERENCES HouseholdBusinessProfiles(Id) ON DELETE CASCADE
+);
+
+";
+                    await context.Database.ExecuteSqlRawAsync(sqliteSql);
+
+                    var sqliteCols = new[]
+                    {
+                        "ALTER TABLE HouseholdBusinessProfiles ADD COLUMN BusinessStatus TEXT NOT NULL DEFAULT 'Active';",
+                        "ALTER TABLE HouseholdBusinessProfiles ADD COLUMN HasECommerce INTEGER NOT NULL DEFAULT 0;",
+                        "ALTER TABLE HouseholdBusinessProfiles ADD COLUMN HasThirdPartyWithholding INTEGER NOT NULL DEFAULT 0;",
+                        "ALTER TABLE HouseholdBusinessProfiles ADD COLUMN DeductionThresholdAnnual NUMERIC NOT NULL DEFAULT 500000000;"
+                    };
+                    foreach (var colSql in sqliteCols)
+                    {
+                        try { await context.Database.ExecuteSqlRawAsync(colSql); } catch { }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"EnsureHouseholdTablesAsync: {ex.Message}");
+            }
+        }
+
+        private static async Task SeedHouseholdLegalConfigsAsync(ApplicationDbContext context)
+        {
+            try
+            {
+                // 1. Seed HouseholdTaxRuleConfigs (Cấu hình nhóm & phương pháp & thuế suất theo quy định)
+                if (!await context.HouseholdTaxRuleConfigs.AnyAsync())
+                {
+                    context.HouseholdTaxRuleConfigs.AddRange(
+                        new HouseholdTaxRuleConfig
+                        {
+                            GroupCode = "Nhom1",
+                            GroupName = "Nhóm 1 – Doanh thu từ ngưỡng miễn thuế trở xuống",
+                            ThresholdFrom = 0,
+                            ThresholdTo = 500000000m, // 500 triệu đồng (CẦN XÁC MINH theo Luật thuế hiện hành)
+                            MethodCode = "MienThue",
+                            MethodName = "Không phải nộp thuế GTGT & TNCN",
+                            VatFormulaDescription = "Không phải nộp GTGT",
+                            PitFormulaDescription = "Không phải nộp TNCN",
+                            PitRate = 0,
+                            EffectiveFrom = new DateTime(2022, 1, 1),
+                            LegalBasis = "CẦN XÁC MINH (Đang có nguồn quy định 500 triệu, nguồn khác 1 tỷ; quy định cũ 100 triệu)",
+                            DisplayOrder = 1
+                        },
+                        new HouseholdTaxRuleConfig
+                        {
+                            GroupCode = "Nhom2_PP1",
+                            GroupName = "Nhóm 2 – Phương pháp 1: Tỷ lệ % trên doanh thu",
+                            ThresholdFrom = 500000000m,
+                            ThresholdTo = 3000000000m, // Trên 500 triệu đến 3 tỷ đồng
+                            MethodCode = "PP1_TyLe",
+                            MethodName = "Phương pháp 1: Tỷ lệ % trên doanh thu",
+                            VatFormulaDescription = "GTGT = Tỷ lệ % × Doanh thu (theo từng ngành nghề)",
+                            PitFormulaDescription = "TNCN = Tỷ lệ % × Doanh thu (phần vượt ngưỡng nếu có theo quy định)",
+                            PitRate = 0,
+                            EffectiveFrom = new DateTime(2022, 1, 1),
+                            LegalBasis = "Thông tư 40/2021/TT-BTC & Thông tư 88/2021/TT-BTC",
+                            DisplayOrder = 2
+                        },
+                        new HouseholdTaxRuleConfig
+                        {
+                            GroupCode = "Nhom2_PP2",
+                            GroupName = "Nhóm 2 – Phương pháp 2: Doanh thu trừ chi phí (15%)",
+                            ThresholdFrom = 500000000m,
+                            ThresholdTo = 3000000000m, // Trên 500 triệu đến 3 tỷ đồng
+                            MethodCode = "PP2_ChiPhi",
+                            MethodName = "Phương pháp 2: Doanh thu trừ chi phí (Thuế suất 15%)",
+                            VatFormulaDescription = "GTGT = Tỷ lệ % × Doanh thu (theo ngành nghề)",
+                            PitFormulaDescription = "TNCN = 15% × (Doanh thu − Chi phí hợp lý)",
+                            PitRate = 15,
+                            EffectiveFrom = new DateTime(2022, 1, 1),
+                            LegalBasis = "Thông tư 88/2021/TT-BTC & Văn bản pháp luật hiện hành",
+                            DisplayOrder = 3
+                        },
+                        new HouseholdTaxRuleConfig
+                        {
+                            GroupCode = "Nhom3",
+                            GroupName = "Nhóm 3 – Doanh thu trên 3 tỷ đến 50 tỷ đồng",
+                            ThresholdFrom = 3000000000m,
+                            ThresholdTo = 50000000000m, // Trên 3 tỷ đến 50 tỷ
+                            MethodCode = "PP3_ChiPhi",
+                            MethodName = "Phương pháp Doanh thu trừ chi phí (Thuế suất 17%)",
+                            VatFormulaDescription = "GTGT = Tỷ lệ % × Doanh thu",
+                            PitFormulaDescription = "TNCN = 17% × (Doanh thu − Chi phí hợp lý)",
+                            PitRate = 17,
+                            EffectiveFrom = new DateTime(2022, 1, 1),
+                            LegalBasis = "Thông tư 88/2021/TT-BTC & Quy định thuế hiện hành",
+                            DisplayOrder = 4
+                        },
+                        new HouseholdTaxRuleConfig
+                        {
+                            GroupCode = "Nhom4",
+                            GroupName = "Nhóm 4 – Doanh thu trên 50 tỷ đồng",
+                            ThresholdFrom = 50000000000m,
+                            ThresholdTo = null, // Trên 50 tỷ
+                            MethodCode = "PP3_ChiPhi_Tren50Ty",
+                            MethodName = "Phương pháp Doanh thu trừ chi phí (Thuế suất 20%)",
+                            VatFormulaDescription = "GTGT = Tỷ lệ % × Doanh thu",
+                            PitFormulaDescription = "TNCN = 20% × (Doanh thu − Chi phí hợp lý)",
+                            PitRate = 20,
+                            EffectiveFrom = new DateTime(2022, 1, 1),
+                            LegalBasis = "Thông tư 88/2021/TT-BTC & Quy định thuế hiện hành",
+                            DisplayOrder = 5
+                        }
+                    );
+                    await context.SaveChangesAsync();
+                }
+
+                // 2. Seed IndustryRateConfigs (Bảng tỷ lệ theo ngành - Phụ lục I TT 40/2021)
+                if (!await context.IndustryRateConfigs.AnyAsync())
+                {
+                    context.IndustryRateConfigs.AddRange(
+                        new IndustryRateConfig
+                        {
+                            IndustryCode = "PP_HANGHOA",
+                            IndustryName = "Phân phối, cung cấp hàng hóa",
+                            VatRate = 1.0m,
+                            PitRate = 0.5m,
+                            Description = "Bán buôn, bán lẻ các loại hàng hóa; cung ứng vật tư, hàng tiêu dùng",
+                            DisplayOrder = 1
+                        },
+                        new IndustryRateConfig
+                        {
+                            IndustryCode = "DICHVU_XAYDUNG_KHONGBAOTHAU",
+                            IndustryName = "Dịch vụ, xây dựng không bao thầu nguyên vật liệu",
+                            VatRate = 5.0m,
+                            PitRate = 2.0m,
+                            Description = "Dịch vụ sửa chữa, tư vấn, môi giới, ăn uống, lưu trú, thi công nhân công xây dựng",
+                            DisplayOrder = 2
+                        },
+                        new IndustryRateConfig
+                        {
+                            IndustryCode = "SANXUAT_VANTAI_BAOTHAU",
+                            IndustryName = "Sản xuất, vận tải, dịch vụ có gắn với hàng hóa, xây dựng có bao thầu nguyên vật liệu",
+                            VatRate = 3.0m,
+                            PitRate = 1.5m,
+                            Description = "Gia công chế biến, vận tải hàng hóa/hành khách, xây lắp trọn gói bao vật liệu",
+                            DisplayOrder = 3
+                        },
+                        new IndustryRateConfig
+                        {
+                            IndustryCode = "CHOTHUETAISAN_DAILY",
+                            IndustryName = "Cho thuê tài sản, đại lý bảo hiểm, đại lý xổ số, đại lý bán hàng đa cấp",
+                            VatRate = 5.0m,
+                            PitRate = 5.0m,
+                            Description = "Cho thuê nhà, mặt bằng, xe; hoa hồng đại lý bảo hiểm, xổ số, bán hàng đa cấp",
+                            DisplayOrder = 4
+                        },
+                        new IndustryRateConfig
+                        {
+                            IndustryCode = "THONGTINSO",
+                            IndustryName = "Nội dung thông tin số (giải trí, trò chơi điện tử, phim, ảnh, nhạc, quảng cáo số)",
+                            VatRate = 5.0m,
+                            PitRate = 5.0m,
+                            Description = "Sản xuất và cung cấp dịch vụ nội dung số, giải trí trực tuyến, quảng cáo mạng",
+                            DisplayOrder = 5
+                        },
+                        new IndustryRateConfig
+                        {
+                            IndustryCode = "HOATDONGKHAC",
+                            IndustryName = "Hoạt động kinh doanh khác",
+                            VatRate = 2.0m,
+                            PitRate = 1.0m,
+                            Description = "Các hoạt động sản xuất kinh doanh khác chưa được quy định cụ thể",
+                            DisplayOrder = 6
+                        }
+                    );
+                    await context.SaveChangesAsync();
+                }
+
+                // 3. Seed LedgerAssignmentConfigs (Phân bổ bộ sổ kế toán theo Thông tư 88/2021)
+                if (!await context.LedgerAssignmentConfigs.AnyAsync())
+                {
+                    context.LedgerAssignmentConfigs.AddRange(
+                        // Nhóm 1: Sổ S1a-HKD
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom1", LedgerCode = "S1a-HKD", LedgerName = "Sổ chi tiết doanh thu bán hàng hóa, dịch vụ", Purpose = "Theo dõi doanh thu bán hàng hóa, dịch vụ phát sinh", DisplayOrder = 1 },
+
+                        // Nhóm 2 - Phương pháp 1: Sổ S2a-HKD
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom2_PP1", LedgerCode = "S2a-HKD", LedgerName = "Sổ chi tiết doanh thu bán hàng hóa, dịch vụ theo tỷ lệ %", Purpose = "Theo dõi doanh thu bán hàng hóa, dịch vụ để tính thuế theo tỷ lệ %", DisplayOrder = 2 },
+
+                        // Nhóm 2 - Phương pháp 2: Sổ S2b, S2c, S2d, S2e
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom2_PP2", LedgerCode = "S2b-HKD", LedgerName = "Sổ chi tiết vật liệu, dụng cụ, sản phẩm, hàng hóa", Purpose = "Theo dõi nhập - xuất - tồn kho nguyên vật liệu, hàng hóa", DisplayOrder = 3 },
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom2_PP2", LedgerCode = "S2c-HKD", LedgerName = "Sổ chi phí sản xuất, kinh doanh", Purpose = "Ghi nhận toàn bộ chi phí hợp lý để tính trừ thu nhập chịu thuế", DisplayOrder = 4 },
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom2_PP2", LedgerCode = "S2d-HKD", LedgerName = "Sổ theo dõi tình hình thực hiện nghĩa vụ thuế với NSNN", Purpose = "Theo dõi số thuế phải nộp, đã nộp và còn nợ NSNN", DisplayOrder = 5 },
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom2_PP2", LedgerCode = "S2e-HKD", LedgerName = "Sổ theo dõi thanh toán tiền lương và các khoản nộp theo lương", Purpose = "Theo dõi chi trả lương và bảo hiểm của người lao động", DisplayOrder = 6 },
+
+                        // Nhóm 3: Sổ S2b, S2c, S2d, S2e
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom3", LedgerCode = "S2b-HKD", LedgerName = "Sổ chi tiết vật liệu, dụng cụ, sản phẩm, hàng hóa", Purpose = "Theo dõi nhập - xuất - tồn kho nguyên vật liệu, hàng hóa", DisplayOrder = 7 },
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom3", LedgerCode = "S2c-HKD", LedgerName = "Sổ chi phí sản xuất, kinh doanh", Purpose = "Ghi nhận chi phí phục vụ tính thuế TNCN theo biểu suất 17% hoặc 20%", DisplayOrder = 8 },
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom3", LedgerCode = "S2d-HKD", LedgerName = "Sổ theo dõi tình hình thực hiện nghĩa vụ thuế với NSNN", Purpose = "Theo dõi nghĩa vụ thuế GTGT và TNCN với cơ quan thuế", DisplayOrder = 9 },
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom3", LedgerCode = "S2e-HKD", LedgerName = "Sổ theo dõi thanh toán tiền lương và các khoản nộp theo lương", Purpose = "Theo dõi chi trả lương cho nhân viên", DisplayOrder = 10 },
+
+                        // Nhóm 4 (> 50 tỷ): Bộ sổ tương tự Nhóm 3
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom4", LedgerCode = "S2b-HKD", LedgerName = "Sổ chi tiết vật liệu, dụng cụ, sản phẩm, hàng hóa", Purpose = "Theo dõi nhập - xuất - tồn kho hàng hóa", DisplayOrder = 11 },
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom4", LedgerCode = "S2c-HKD", LedgerName = "Sổ chi phí sản xuất, kinh doanh", Purpose = "Ghi nhận chi phí phục vụ tính thuế TNCN mức 20%", DisplayOrder = 12 },
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom4", LedgerCode = "S2d-HKD", LedgerName = "Sổ theo dõi tình hình thực hiện nghĩa vụ thuế với NSNN", Purpose = "Theo dõi nghĩa vụ thuế", DisplayOrder = 13 },
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Nhom4", LedgerCode = "S2e-HKD", LedgerName = "Sổ theo dõi thanh toán tiền lương và các khoản nộp theo lương", Purpose = "Theo dõi tiền lương người lao động", DisplayOrder = 14 },
+
+                        // Dùng chung cho hộ có thuế khác (Tài nguyên, BVMT, TTĐB...): Sổ S3a-HKD
+                        new LedgerAssignmentConfig { TargetGroupOrMethod = "Common_OtherTax", LedgerCode = "S3a-HKD", LedgerName = "Sổ theo dõi tình hình thực hiện nghĩa vụ thuế khác", Purpose = "Theo dõi các loại thuế khác như thuế tài nguyên, bảo vệ môi trường, tiêu thụ đặc biệt", IsMandatory = false, DisplayOrder = 15 }
+                    );
+                    await context.SaveChangesAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"SeedHouseholdLegalConfigsAsync: {ex.Message}");
             }
         }
     }

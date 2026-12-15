@@ -135,7 +135,9 @@ namespace InvoiceManager.Services.Providers.Models
         public System.Collections.Generic.List<DownloadedInvoiceFile> Files { get; set; } = new();
 
         public DownloadedInvoiceFile? XmlFile => Files.Find(f => string.Equals(f.FileExtension, ".xml", StringComparison.OrdinalIgnoreCase));
-        public DownloadedInvoiceFile? PdfFile => Files.Find(f => string.Equals(f.FileExtension, ".pdf", StringComparison.OrdinalIgnoreCase));
+        public DownloadedInvoiceFile? PdfFile =>
+            Files.Find(f => string.Equals(f.FileExtension, ".pdf", StringComparison.OrdinalIgnoreCase) && string.Equals(f.Source, "Supplier-DirectPdf", StringComparison.OrdinalIgnoreCase))
+            ?? Files.Find(f => string.Equals(f.FileExtension, ".pdf", StringComparison.OrdinalIgnoreCase));
         public DownloadedInvoiceFile? ZipFile => Files.Find(f => string.Equals(f.FileExtension, ".zip", StringComparison.OrdinalIgnoreCase));
     }
 }
