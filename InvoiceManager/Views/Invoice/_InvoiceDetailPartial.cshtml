@@ -6,8 +6,18 @@
         && !f.OriginalFileName.StartsWith("Mock_", StringComparison.OrdinalIgnoreCase)).ToList()
         ?? new List<InvoiceManager.Models.Entities.InvoiceFile>();
 
-    var pdfOriginalFile = validFiles.FirstOrDefault(f => string.Equals(f.FileExtension, ".pdf", StringComparison.OrdinalIgnoreCase));
-    bool hasOriginalPdf = pdfOriginalFile != null && System.IO.File.Exists(pdfOriginalFile.FilePath);
+    var pdfOriginalFile = validFiles
+        .Where(f => string.Equals(f.FileExtension, ".pdf", StringComparison.OrdinalIgnoreCase) && System.IO.File.Exists(f.FilePath))
+        .OrderByDescending(f => string.Equals(f.Source, "Supplier-DirectPdf", StringComparison.OrdinalIgnoreCase) || string.Equals(f.Source, "UploadOriginal", StringComparison.OrdinalIgnoreCase))
+        .ThenByDescending(f => f.DownloadedAt)
+        .FirstOrDefault();
+
+    bool hasVendorBrandedPdf = pdfOriginalFile != null && (
+        string.Equals(pdfOriginalFile.Source, "Supplier-DirectPdf", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(pdfOriginalFile.Source, "UploadOriginal", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(pdfOriginalFile.Source, "GDT-ZipEntry", StringComparison.OrdinalIgnoreCase));
+
+    bool hasOriginalPdf = pdfOriginalFile != null;
     if (!hasOriginalPdf && !string.IsNullOrEmpty(Model.RawPdfPath)
         && !Model.RawPdfPath.Contains("Mock_", StringComparison.OrdinalIgnoreCase)
         && System.IO.File.Exists(Model.RawPdfPath))
@@ -22,125 +32,291 @@
         hasOriginalXml = true;
     }
 
-    var initialTab = hasOriginalPdf ? "pdf" : "html";
+    string effectiveLookupUrl = Model.LookupUrl ?? string.Empty;
+    string effectiveLookupCode = Model.LookupCode ?? string.Empty;
+    string? xmlFilePath = xmlOriginalFile?.FilePath ?? Model.RawXmlPath;
+    if (!string.IsNullOrEmpty(xmlFilePath) && System.IO.File.Exists(xmlFilePath))
+    {
+        try
+        {
+            var xmlRaw = System.IO.File.ReadAllText(xmlFilePath);
+            var mPortal = System.Text.RegularExpressions.Regex.Match(xmlRaw, @"<TTruong>\s*PortalLink\s*</TTruong>[\s\S]*?<DLieu>\s*(https?://[^<\s]+)\s*</DLieu>", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (!mPortal.Success)
+            {
+                mPortal = System.Text.RegularExpressions.Regex.Match(xmlRaw, @"<DLieu>\s*(https?://[^<\s]+)\s*</DLieu>[\s\S]*?<TTruong>\s*PortalLink\s*</TTruong>", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            }
+            if (mPortal.Success)
+            {
+                effectiveLookupUrl = mPortal.Groups[1].Value.Trim();
+            }
+        }
+        catch { }
+    }
+
+    bool startWithPdf = hasOriginalPdf || hasOriginalXml;
+    var initialTab = startWithPdf ? "pdf" : "html";
+    var initialFrameUrl = startWithPdf
+        ? $"/api/invoices/{Model.Id}/original-pdf#page=1&view=FitH&toolbar=1"
+        : $"/Invoice/ViewHtml/{Model.Id}";
+    var initialOpenTabUrl = startWithPdf
+        ? $"/api/invoices/{Model.Id}/original-pdf"
+        : $"/Invoice/ViewHtml/{Model.Id}";
+    var detailsList = Model.Details?.OrderBy(d => d.LineNumber).ToList() ?? new List<InvoiceManager.Models.Entities.InvoiceDetail>();
 }
 
-<div class="d-flex flex-column h-100 w-100" style="min-height: 620px; background: #525659;">
-    <!-- Thanh Toolbar điều khiển chế độ xem & Thu phóng -->
-    <div class="bg-white border-bottom px-3 py-1.5 d-flex flex-wrap justify-content-between align-items-center gap-2 flex-shrink-0 shadow-sm">
-        <div class="d-flex align-items-center gap-2 flex-wrap">
-            <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1 fw-semibold" style="font-size: 0.83rem;">
+<style>
+    .inv-viewer-root {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        width: 100%;
+        background: #2b2d30;
+        overflow: hidden;
+    }
+    .inv-viewer-toolbar {
+        background: #ffffff;
+        border-bottom: 1px solid #e2e8f0;
+        padding: 6px 14px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-shrink: 0;
+        overflow-x: auto;
+        white-space: nowrap;
+    }
+    .inv-viewer-toolbar::-webkit-scrollbar { height: 4px; }
+    .inv-viewer-main {
+        display: flex;
+        flex: 1 1 auto;
+        min-height: 0;
+        width: 100%;
+        overflow: hidden;
+    }
+    .inv-viewer-canvas {
+        flex: 1 1 auto;
+        min-width: 0;
+        height: 100%;
+        position: relative;
+        background: #2b2d30;
+    }
+    .inv-viewer-sidebar {
+        width: 330px;
+        flex-shrink: 0;
+        background: #f8fafc;
+        border-left: 1px solid #e2e8f0;
+        overflow-y: auto;
+        padding: 12px 14px;
+        font-size: 0.82rem;
+    }
+    .inv-viewer-sidebar.collapsed {
+        display: none !important;
+    }
+    .inv-info-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 10px 12px;
+        margin-bottom: 10px;
+    }
+    .inv-info-label {
+        font-size: 0.72rem;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        color: #64748b;
+        font-weight: 700;
+        margin-bottom: 4px;
+    }
+    @@media (max-width: 991.98px) {
+        .inv-viewer-sidebar { display: none; }
+        .inv-viewer-sidebar.mobile-open { display: block; position: absolute; right: 0; top: 0; bottom: 0; z-index: 20; box-shadow: -4px 0 18px rgba(0,0,0,0.18); }
+    }
+</style>
+
+<div class="inv-viewer-root">
+    <!-- Thanh công cụ gọn 1 hàng duy nhất -->
+    <div class="inv-viewer-toolbar">
+        <div class="d-flex align-items-center gap-2 flex-nowrap">
+            <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1 fw-semibold" style="font-size: 0.82rem;">
                 <i class="bi bi-receipt-cutoff me-1"></i> @Model.InvoiceSymbol - @Model.InvoiceNumber
             </span>
-            <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1 fw-bold" style="font-size: 0.83rem;">
+            <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1 fw-bold" style="font-size: 0.82rem;">
                 @Model.TotalAmount.ToString("N0") đ
             </span>
+            @if (hasVendorBrandedPdf)
+            {
+                <span id="badgePdfOriginStatus" class="badge bg-success text-white px-2 py-1 fw-semibold" style="font-size: 0.75rem;" title="Bản thể hiện PDF gốc có logo trực tiếp từ Nhà cung cấp HĐĐT">
+                    <i class="bi bi-patch-check-fill me-1"></i> Bản gốc NCC
+                </span>
+            }
+            else if (hasOriginalPdf)
+            {
+                <span id="badgePdfOriginStatus" class="badge bg-warning-subtle text-dark border border-warning px-2 py-1 fw-semibold" style="font-size: 0.75rem;" title="Bản thể hiện pháp lý chuẩn từ gói XML của Tổng cục Thuế">
+                    <i class="bi bi-shield-check me-1 text-warning"></i> Bản chuẩn TCT
+                </span>
+            }
 
-            <!-- Chọn Tab nội dung -->
+            <!-- Chọn chế độ xem (PDF / HTML / XML) -->
             <div class="btn-group btn-group-sm ms-1" role="group" aria-label="Chế độ xem">
-                <button type="button" class="btn @(hasOriginalPdf ? "btn-primary" : "btn-outline-secondary") fw-semibold px-2 py-1" id="btnTabPdf" onclick="switchViewerTab('pdf')">
-                    <i class="bi bi-file-earmark-pdf-fill me-1 text-danger"></i> PDF Gốc
+                <button type="button" class="btn @(startWithPdf ? "btn-primary" : "btn-outline-secondary") fw-semibold px-2.5 py-1" id="btnTabPdf" onclick="switchViewerTab('pdf')">
+                    <i class="bi bi-file-earmark-pdf-fill me-1"></i> PDF Gốc
                 </button>
-                <button type="button" class="btn @(!hasOriginalPdf ? "btn-primary" : "btn-outline-secondary") fw-semibold px-2 py-1" id="btnTabHtml" onclick="switchViewerTab('html')">
-                    <i class="bi bi-filetype-html me-1 text-primary"></i> Bản HTML
+                <button type="button" class="btn @(!startWithPdf ? "btn-primary" : "btn-outline-secondary") fw-semibold px-2.5 py-1" id="btnTabHtml" onclick="switchViewerTab('html')">
+                    <i class="bi bi-filetype-html me-1"></i> Bản HTML
                 </button>
-                <button type="button" class="btn btn-outline-secondary fw-semibold px-2 py-1" id="btnTabXml" onclick="switchViewerTab('xml')">
-                    <i class="bi bi-filetype-xml me-1 text-success"></i> XML
-                </button>
-            </div>
-
-            <!-- Điều chỉnh Thu phóng vừa màn hình (Zoom) -->
-            <div class="btn-group btn-group-sm ms-2" role="group" aria-label="Thu phóng vừa màn hình">
-                <button type="button" class="btn btn-secondary active fw-semibold px-2 py-1 btn-zoom-opt" id="btnZoomFit" onclick="changeViewerZoom('fit')" title="Vừa toàn bộ trang vào màn hình (Xem trọn vẹn hóa đơn từ đầu đến chân)">
-                    <i class="bi bi-arrows-angle-contract me-1"></i> Vừa toàn trang
-                </button>
-                <button type="button" class="btn btn-outline-secondary fw-semibold px-2 py-1 btn-zoom-opt" id="btnZoom80" onclick="changeViewerZoom('80')" title="Thu nhỏ 80% vừa khít màn hình">
-                    80%
-                </button>
-                <button type="button" class="btn btn-outline-secondary fw-semibold px-2 py-1 btn-zoom-opt" id="btnZoomWidth" onclick="changeViewerZoom('width')" title="Phóng to theo chiều rộng">
-                    <i class="bi bi-arrows-expand me-1"></i> Vừa chiều rộng
+                <button type="button" class="btn btn-outline-secondary fw-semibold px-2.5 py-1" id="btnTabXml" onclick="switchViewerTab('xml')">
+                    <i class="bi bi-filetype-xml me-1"></i> XML
                 </button>
             </div>
         </div>
 
-        <div class="d-flex align-items-center gap-1.5 flex-wrap">
-            <a href="/Invoice/ViewHtml/@Model.Id" target="_blank" id="btnViewerOpenTab" class="btn btn-outline-dark btn-sm fw-semibold py-1 px-2" style="font-size: 0.8rem;" title="Mở trang xem riêng toàn màn hình trên tab mới">
+        <div class="d-flex align-items-center gap-1.5 flex-nowrap">
+            @Html.AntiForgeryToken()
+            <input type="file" id="inputAttachVendorPdf" accept=".pdf,application/pdf" class="d-none" onchange="uploadAttachedVendorPdf(this)" />
+
+            <button type="button" class="btn btn-outline-secondary btn-sm fw-semibold py-1 px-2" id="btnToggleInfoSidebar" onclick="toggleInvoiceInfoSidebar()" title="Ẩn / Hiện bảng tóm tắt thông tin hóa đơn">
+                <i class="bi bi-layout-sidebar-inset-reverse me-1"></i> Thông tin
+            </button>
+
+            @if (!hasVendorBrandedPdf && !string.IsNullOrWhiteSpace(effectiveLookupUrl))
+            {
+                <button type="button" class="btn btn-outline-warning text-dark btn-sm fw-semibold py-1 px-2"
+                        onclick="openVendorPortalLookup('@Html.Raw(System.Text.Encodings.Web.JavaScriptEncoder.Default.Encode(effectiveLookupUrl))', '@Html.Raw(System.Text.Encodings.Web.JavaScriptEncoder.Default.Encode(effectiveLookupCode))')"
+                        title="Tự động copy Mã tra cứu (@effectiveLookupCode) và mở cổng tra cứu NCC">
+                    <i class="bi bi-search me-1"></i> Tra cứu NCC
+                </button>
+            }
+
+            <button type="button" class="btn btn-outline-success btn-sm fw-semibold py-1 px-2"
+                    onclick="document.getElementById('inputAttachVendorPdf').click()"
+                    title="Gắn/Thay thế bằng file PDF gốc tải từ Nhà cung cấp hoặc Email">
+                <i class="bi bi-upload me-1"></i> Gắn PDF
+            </button>
+
+            <a href="@initialOpenTabUrl" target="_blank" id="btnViewerOpenTab" class="btn btn-outline-dark btn-sm fw-semibold py-1 px-2" title="Mở toàn màn hình trên tab mới">
                 <i class="bi bi-box-arrow-up-right me-1"></i> Tab riêng
             </a>
-            <button type="button" class="btn btn-outline-primary btn-sm fw-semibold py-1 px-2" style="font-size: 0.8rem;" onclick="printCurrentInvoice()" title="In hóa đơn">
+
+            <button type="button" class="btn btn-outline-primary btn-sm fw-semibold py-1 px-2" onclick="printCurrentInvoice()" title="In hóa đơn">
                 <i class="bi bi-printer me-1"></i> In
             </button>
-            <button type="button" class="btn btn-danger btn-sm fw-semibold py-1 px-2" style="font-size: 0.8rem;" onclick="downloadOriginalPdf(@Model.Id, '@Model.InvoiceSymbol', '@Model.InvoiceNumber')" title="Tải PDF gốc">
+
+            <button type="button" class="btn btn-danger btn-sm fw-semibold py-1 px-2.5" onclick="downloadOriginalPdf(@Model.Id, '@Model.InvoiceSymbol', '@Model.InvoiceNumber')" title="Tải xuống PDF gốc">
                 <i class="bi bi-download me-1"></i> Tải PDF
             </button>
         </div>
     </div>
 
-    <!-- Khung hiển thị nội dung hóa đơn -->
-    <div id="invoiceViewerContainer" class="flex-grow-1 w-100 position-relative" style="height: calc(100% - 44px); min-height: 600px; background: #525659;">
-        <iframe id="invoiceViewerFrame"
-                src="@(hasOriginalPdf ? $"/api/invoices/{Model.Id}/original-pdf#page=1&view=Fit&toolbar=1" : $"/Invoice/ViewHtml/{Model.Id}")"
-                class="w-100 h-100 border-0 d-block position-absolute top-0 start-0"
-                style="background: @(hasOriginalPdf ? "#525659" : "#ffffff"); min-height: 600px;"
-                title="Chi tiết hóa đơn @Model.InvoiceSymbol - @Model.InvoiceNumber">
-        </iframe>
+    <!-- Khung xem chính + Thanh thông tin chi tiết gọn bên phải -->
+    <div class="inv-viewer-main position-relative">
+        <div id="invoiceViewerContainer" class="inv-viewer-canvas">
+            <iframe id="invoiceViewerFrame"
+                    src="@initialFrameUrl"
+                    class="w-100 h-100 border-0 d-block position-absolute top-0 start-0"
+                    style="background: @(startWithPdf ? "#2b2d30" : "#ffffff");"
+                    title="Chi tiết hóa đơn @Model.InvoiceSymbol - @Model.InvoiceNumber">
+            </iframe>
+        </div>
+
+        <aside id="invoiceInfoSidebar" class="inv-viewer-sidebar">
+            <div class="inv-info-card">
+                <div class="inv-info-label"><i class="bi bi-info-circle me-1 text-primary"></i> Thông tin chung</div>
+                <div class="d-flex justify-content-between py-1 border-bottom">
+                    <span class="text-muted">Ký hiệu / Số HĐ</span>
+                    <span class="fw-bold text-dark">@Model.InvoiceSymbol - @Model.InvoiceNumber</span>
+                </div>
+                <div class="d-flex justify-content-between py-1 border-bottom">
+                    <span class="text-muted">Ngày lập</span>
+                    <span class="fw-semibold text-dark">@Model.IssueDate.ToString("dd/MM/yyyy")</span>
+                </div>
+                <div class="d-flex justify-content-between py-1 border-bottom">
+                    <span class="text-muted">Trạng thái</span>
+                    <span class="fw-semibold text-primary">@(string.IsNullOrEmpty(Model.Status) ? "Hóa đơn mới" : Model.Status)</span>
+                </div>
+                @if (!string.IsNullOrWhiteSpace(Model.TaxAuthorityCode))
+                {
+                    <div class="pt-1">
+                        <div class="text-muted" style="font-size: 0.72rem;">Mã CQT:</div>
+                        <div class="font-monospace text-dark text-break" style="font-size: 0.74rem;">@Model.TaxAuthorityCode</div>
+                    </div>
+                }
+                @if (!string.IsNullOrWhiteSpace(effectiveLookupCode))
+                {
+                    <div class="pt-1 mt-1 border-top d-flex justify-content-between align-items-center gap-1">
+                        <div class="text-truncate">
+                            <span class="text-muted" style="font-size: 0.72rem;">Mã tra cứu: </span>
+                            <span class="font-monospace fw-semibold text-dark" style="font-size: 0.75rem;" title="@effectiveLookupCode">@effectiveLookupCode</span>
+                        </div>
+                        <button type="button" class="btn btn-light border btn-sm py-0 px-1.5" style="font-size: 0.72rem;"
+                                onclick="copyTextQuick('@Html.Raw(System.Text.Encodings.Web.JavaScriptEncoder.Default.Encode(effectiveLookupCode))', this)" title="Sao chép mã tra cứu">
+                            <i class="bi bi-clipboard"></i>
+                        </button>
+                    </div>
+                }
+            </div>
+
+            <div class="inv-info-card">
+                <div class="inv-info-label"><i class="bi bi-building me-1 text-success"></i> Đơn vị bán hàng</div>
+                <div class="fw-bold text-dark mb-1">@Model.SellerName</div>
+                <div class="text-muted mb-1">MST: <strong class="font-monospace text-dark">@Model.SellerTaxCode</strong></div>
+                @if (!string.IsNullOrWhiteSpace(Model.SellerAddress))
+                {
+                    <div class="text-muted" style="font-size: 0.76rem;">@Model.SellerAddress</div>
+                }
+            </div>
+
+            <div class="inv-info-card">
+                <div class="inv-info-label"><i class="bi bi-person-badge me-1 text-info"></i> Đơn vị mua hàng</div>
+                <div class="fw-bold text-dark mb-1">@(string.IsNullOrWhiteSpace(Model.BuyerName) ? "Khách lẻ / Không có tên" : Model.BuyerName)</div>
+                @if (!string.IsNullOrWhiteSpace(Model.BuyerTaxCode))
+                {
+                    <div class="text-muted mb-1">MST: <strong class="font-monospace text-dark">@Model.BuyerTaxCode</strong></div>
+                }
+                @if (!string.IsNullOrWhiteSpace(Model.BuyerAddress))
+                {
+                    <div class="text-muted" style="font-size: 0.76rem;">@Model.BuyerAddress</div>
+                }
+            </div>
+
+            <div class="inv-info-card">
+                <div class="inv-info-label"><i class="bi bi-cash-stack me-1 text-danger"></i> Giá trị thanh toán</div>
+                <div class="d-flex justify-content-between py-1 border-bottom">
+                    <span class="text-muted">Tiền chưa thuế</span>
+                    <span class="fw-semibold text-dark">@Model.AmountBeforeTax.ToString("N0") đ</span>
+                </div>
+                <div class="d-flex justify-content-between py-1 border-bottom">
+                    <span class="text-muted">Tiền thuế GTGT</span>
+                    <span class="fw-semibold text-danger">@Model.TaxAmount.ToString("N0") đ</span>
+                </div>
+                <div class="d-flex justify-content-between pt-1.5">
+                    <span class="fw-bold text-dark">Tổng cộng</span>
+                    <span class="fw-bold text-success fs-6">@Model.TotalAmount.ToString("N0") đ</span>
+                </div>
+            </div>
+
+            @if (detailsList.Any())
+            {
+                <div class="inv-info-card mb-0">
+                    <div class="inv-info-label"><i class="bi bi-list-ul me-1 text-secondary"></i> Hàng hóa / Dịch vụ (@detailsList.Count)</div>
+                    @foreach (var d in detailsList)
+                    {
+                        <div class="py-1.5 border-bottom">
+                            <div class="fw-semibold text-dark" style="font-size: 0.78rem;">@d.LineNumber. @d.ItemName</div>
+                            <div class="d-flex justify-content-between text-muted" style="font-size: 0.74rem;">
+                                <span>SL: @d.Quantity.ToString("0.##") @(string.IsNullOrEmpty(d.Unit) ? "" : d.Unit) | Thuế: @(d.TaxRate < 0 ? "KCT" : $"{d.TaxRate:0}%")</span>
+                                <strong class="text-dark">@d.TotalAmount.ToString("N0") đ</strong>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </aside>
     </div>
 </div>
 
 <script>
     var currentInvoiceId = @Model.Id;
     var currentTab = '@initialTab';
-    var currentZoom = 'fit';
-
-    function getPdfUrl(zoomMode) {
-        var baseUrl = '/api/invoices/' + currentInvoiceId + '/original-pdf';
-        if (zoomMode === 'width') {
-            return baseUrl + '#view=FitH&toolbar=1';
-        } else if (zoomMode === '80') {
-            return baseUrl + '#zoom=80&toolbar=1';
-        } else {
-            // Mặc định: view=Fit (Fit toàn bộ trang vào màn hình)
-            return baseUrl + '#page=1&view=Fit&toolbar=1';
-        }
-    }
-
-    function changeViewerZoom(zoomMode) {
-        currentZoom = zoomMode;
-        var frame = document.getElementById('invoiceViewerFrame');
-
-        // Cập nhật giao diện nút zoom
-        document.querySelectorAll('.btn-zoom-opt').forEach(function(btn) {
-            btn.classList.remove('btn-secondary', 'active');
-            btn.classList.add('btn-outline-secondary');
-        });
-        var activeBtn = document.getElementById(zoomMode === 'width' ? 'btnZoomWidth' : (zoomMode === '80' ? 'btnZoom80' : 'btnZoomFit'));
-        if (activeBtn) {
-            activeBtn.classList.remove('btn-outline-secondary');
-            activeBtn.classList.add('btn-secondary', 'active');
-        }
-
-        if (currentTab === 'pdf') {
-            if (frame) {
-                frame.src = getPdfUrl(zoomMode);
-            }
-        } else if (currentTab === 'html') {
-            try {
-                var innerDoc = frame.contentDocument || frame.contentWindow.document;
-                if (innerDoc && innerDoc.body) {
-                    if (zoomMode === 'fit') {
-                        innerDoc.body.style.transform = 'scale(0.85)';
-                        innerDoc.body.style.transformOrigin = 'top center';
-                    } else if (zoomMode === '80') {
-                        innerDoc.body.style.transform = 'scale(0.78)';
-                        innerDoc.body.style.transformOrigin = 'top center';
-                    } else {
-                        innerDoc.body.style.transform = 'scale(1)';
-                        innerDoc.body.style.transformOrigin = 'top center';
-                    }
-                }
-            } catch(e) {}
-        }
-    }
 
     function switchViewerTab(tab) {
         currentTab = tab;
@@ -151,14 +327,14 @@
         var btnHtml = document.getElementById('btnTabHtml');
         var btnXml = document.getElementById('btnTabXml');
 
-        if (btnPdf) btnPdf.className = 'btn ' + (tab === 'pdf' ? 'btn-primary' : 'btn-outline-secondary') + ' fw-semibold px-2 py-1';
-        if (btnHtml) btnHtml.className = 'btn ' + (tab === 'html' ? 'btn-primary' : 'btn-outline-secondary') + ' fw-semibold px-2 py-1';
-        if (btnXml) btnXml.className = 'btn ' + (tab === 'xml' ? 'btn-primary' : 'btn-outline-secondary') + ' fw-semibold px-2 py-1';
+        if (btnPdf) btnPdf.className = 'btn ' + (tab === 'pdf' ? 'btn-primary' : 'btn-outline-secondary') + ' fw-semibold px-2.5 py-1';
+        if (btnHtml) btnHtml.className = 'btn ' + (tab === 'html' ? 'btn-primary' : 'btn-outline-secondary') + ' fw-semibold px-2.5 py-1';
+        if (btnXml) btnXml.className = 'btn ' + (tab === 'xml' ? 'btn-primary' : 'btn-outline-secondary') + ' fw-semibold px-2.5 py-1';
 
         if (tab === 'pdf') {
-            var pdfUrl = getPdfUrl(currentZoom);
+            var pdfUrl = '/api/invoices/' + currentInvoiceId + '/original-pdf#page=1&view=FitH&toolbar=1';
             if (frame) {
-                frame.style.background = '#525659';
+                frame.style.background = '#2b2d30';
                 frame.src = pdfUrl;
             }
             if (openTabBtn) {
@@ -169,9 +345,6 @@
             if (frame) {
                 frame.style.background = '#ffffff';
                 frame.src = htmlUrl;
-                frame.onload = function() {
-                    changeViewerZoom(currentZoom);
-                };
             }
             if (openTabBtn) {
                 openTabBtn.href = htmlUrl;
@@ -188,14 +361,35 @@
         }
     }
 
+    function toggleInvoiceInfoSidebar() {
+        var sidebar = document.getElementById('invoiceInfoSidebar');
+        if (!sidebar) return;
+        if (window.innerWidth < 992) {
+            sidebar.classList.toggle('mobile-open');
+        } else {
+            sidebar.classList.toggle('collapsed');
+        }
+    }
+
+    function copyTextQuick(text, btn) {
+        if (!text) return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(function() {
+                if (btn) {
+                    var old = btn.innerHTML;
+                    btn.innerHTML = '<i class="bi bi-check-lg text-success"></i>';
+                    setTimeout(function() { btn.innerHTML = old; }, 1200);
+                }
+            }).catch(function() {});
+        }
+    }
+
     function printCurrentInvoice() {
         var printUrl = '/Invoice/ViewHtml/' + currentInvoiceId;
         var printWin = window.open(printUrl, '_blank');
         if (printWin) {
             printWin.onload = function() {
-                try {
-                    printWin.print();
-                } catch(e) {}
+                try { printWin.print(); } catch(e) {}
             };
         }
     }
@@ -238,6 +432,54 @@
         })
         .catch(function(err) {
             alert('Lỗi kết nối khi tải PDF gốc: ' + (err.message || err));
+        });
+    }
+
+    function openVendorPortalLookup(url, code) {
+        if (code && navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(code).catch(function() {});
+        }
+        if (code) {
+            alert('Đã tự động sao chép Mã tra cứu: ' + code + '\n\nHệ thống sẽ mở cổng tra cứu của Nhà cung cấp. Sau khi nhập mã xác thực & tải PDF có logo, bạn bấm nút "Gắn PDF" để lưu vĩnh viễn vào hệ thống.');
+        }
+        window.open(url, '_blank', 'noopener');
+    }
+
+    function uploadAttachedVendorPdf(input) {
+        if (!input || !input.files || !input.files.length) return;
+        var file = input.files[0];
+        var formData = new FormData();
+        formData.append('pdfFile', file);
+        var tokenEl = document.querySelector('#invoiceModal input[name="__RequestVerificationToken"]') || document.querySelector('input[name="__RequestVerificationToken"]');
+        if (tokenEl) {
+            formData.append('__RequestVerificationToken', tokenEl.value);
+        }
+
+        fetch('/Invoice/UploadOriginalPdf?id=' + currentInvoiceId, {
+            method: 'POST',
+            body: formData
+        })
+        .then(function(r) { return r.json(); })
+        .then(function(res) {
+            input.value = '';
+            if (res && res.success) {
+                var badge = document.getElementById('badgePdfOriginStatus');
+                if (badge) {
+                    badge.className = 'badge bg-success text-white px-2 py-1 fw-semibold';
+                    badge.innerHTML = '<i class="bi bi-patch-check-fill me-1"></i> Bản gốc NCC';
+                }
+                var frame = document.getElementById('invoiceViewerFrame');
+                if (frame) {
+                    frame.style.background = '#2b2d30';
+                    frame.src = '/api/invoices/' + currentInvoiceId + '/original-pdf?v=' + Date.now() + '#page=1&view=FitH&toolbar=1';
+                }
+            } else {
+                alert((res && res.message) ? res.message : 'Không thể gắn file PDF gốc.');
+            }
+        })
+        .catch(function(err) {
+            input.value = '';
+            alert('Lỗi tải lên PDF gốc: ' + (err.message || err));
         });
     }
 </script>

@@ -1,0 +1,13 @@
+.git/
+.vs/
+.vscode/
+**/bin/
+**/obj/
+**/logs/
+**/node_modules/
+**/__pycache__/
+**/App_Data/RawFiles/
+**/App_Data/WatchFolder/
+**/App_Data/*.db*
+**/App_Data/gdt_tokens.json
+InvoiceManager.Tests/

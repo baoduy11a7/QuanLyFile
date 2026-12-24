@@ -365,20 +365,23 @@
                 '<button type="button" class="btn btn-sm btn-danger fw-semibold py-0.5 px-2" onclick="showSyncGovReconnectBox(\'\', true)"><i class="bi bi-key-fill me-1"></i>Nhập lại mật khẩu GOV</button>' +
                 '</div>');
 
-        // 5. Tự động hiện khung nhập lại kết nối Tài khoản Hóa đơn điện tử GOV để người dùng đăng nhập lại ngay
-        showSyncGovReconnectBox(finalErr, true);
+        // 5. Tự động hiện khung nhập lại kết nối Tài khoản Hóa đơn điện tử GOV nếu lỗi liên quan đến đăng nhập / mật khẩu / xác thực
+        var errLow = finalErr.toLowerCase();
+        if (errLow.indexOf('mật khẩu') >= 0 || errLow.indexOf('đăng nhập') >= 0 || errLow.indexOf('tài khoản') >= 0 || errLow.indexOf('xác thực') >= 0 || errLow.indexOf('khoá') >= 0 || errLow.indexOf('khóa') >= 0 || errLow.indexOf('401') >= 0) {
+            showSyncGovReconnectBox(finalErr, true);
+        }
 
         // Cuộn lên đầu modal để người dùng nhìn thấy thông báo và ô nhập lại mật khẩu ngay
         $('#modalSyncInvoices .modal-body').animate({ scrollTop: 0 }, 200);
     }
 
-    // Theo dõi tiến trình đồng bộ ngầm
+    // Theo dõi tiến trình đồng bộ ngầm (Polling tốc độ cao 400ms + gọi ngay lập tức)
     function startSyncPolling(jobId) {
         if (syncPollingTimer) clearInterval(syncPollingTimer);
 
         var failPollCount = 0;
 
-        syncPollingTimer = setInterval(function () {
+        var pollFn = function () {
             $.ajax({
                 url: '/Import/RemoteStatus?jobId=' + encodeURIComponent(jobId),
                 type: 'GET',
@@ -492,7 +495,10 @@
                     }
                 }
             });
-        }, 800);
+        };
+
+        pollFn();
+        syncPollingTimer = setInterval(pollFn, 400);
     }
 
     // Xóa dữ liệu hóa đơn đã đồng bộ trong khoảng ngày đã chọn
@@ -500,6 +506,16 @@
         var compName = $('#syncModalCompanyName').text() || 'công ty hiện tại';
         var fromDate = ($('#syncFromDate').val() || '').trim();
         var toDate = ($('#syncToDate').val() || '').trim();
+        var rangeText = ($('#syncDateRange').val() || '').trim();
+        if (rangeText) {
+            var parts = rangeText.split(/đến|to|-/);
+            if (parts.length >= 2 && parts[0].trim() && parts[1].trim()) {
+                fromDate = parts[0].trim();
+                toDate = parts[1].trim();
+                $('#syncFromDate').val(fromDate);
+                $('#syncToDate').val(toDate);
+            }
+        }
         var direction = $('input[name="syncInvoiceDirection"]:checked').val() || 'All';
 
         var dirText = 'tất cả hóa đơn mua vào & bán ra';
@@ -527,6 +543,7 @@
             success: function (res) {
                 $('#btnDeleteSyncData').prop('disabled', false).html('<i class="bi bi-trash"></i> Xóa dữ liệu đã đồng bộ');
                 if (res && res.success) {
+                    $('#syncLiveProgressBox').addClass('d-none');
                     $('#syncModalAlert').removeClass('d-none alert-danger').addClass('alert-success')
                         .html('<i class="bi bi-check-circle me-1"></i> ' + res.message);
                     loadSyncHistory(true);

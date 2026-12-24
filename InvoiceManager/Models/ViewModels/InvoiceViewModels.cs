@@ -63,20 +63,29 @@ namespace InvoiceManager.Models.ViewModels
         public string Status { get; set; } = "Chưa kiểm tra";
         public string RiskLevel { get; set; } = "Normal"; // Normal, Warning, HighRisk
         public string? RiskReason { get; set; }
-        public DateTime? CheckedAt { get; set; }
+        public string? CheckedAt { get; set; }
     }
 
     public class SupplierCheckRequest
     {
         public string TaxCode { get; set; } = "";
-        public DateTime? FromDate { get; set; }
-        public DateTime? ToDate { get; set; }
+        public string? FromDate { get; set; }
+        public string? ToDate { get; set; }
     }
 
     public class SupplierRiskExportRequest
     {
-        public DateTime? FromDate { get; set; }
-        public DateTime? ToDate { get; set; }
+        public string? FromDate { get; set; }
+        public string? ToDate { get; set; }
         public List<SupplierRiskItemDto> Suppliers { get; set; } = new();
+    }
+
+    public class DeleteAllInvoicesRequest
+    {
+        /// <summary>
+        /// "currentType" (chỉ Mua vào hoặc chỉ Bán ra) hoặc "all" (toàn bộ cả Mua vào & Bán ra)
+        /// </summary>
+        public string Scope { get; set; } = "all";
+        public string? InvoiceType { get; set; }
     }
 }

@@ -539,5 +539,23 @@ namespace InvoiceManager.Tests
             Assert.True(GdtPortalProvider.IsValidPdfSignature(misaPdf));
             Assert.True(misaPdf!.Length > 50_000);
         }
+
+        [Fact]
+        public async Task TryDownloadVendorPdfFromXmlAsync_BkavAndHilo_ReturnsAuthenticSupplierPdf()
+        {
+            // 1. BKAV eHoadon (MSTTCGP: 0101360697 - van.ehoadon.vn)
+            var bkavXml = Encoding.UTF8.GetBytes(@"<HDon><DLHDon Id=""a5ad4c1f-174d-419c-b69c-a969a521354d""><TTChung><SHDon>00000099</SHDon><MSTTCGP>0101360697</MSTTCGP></TTChung><NDHDon><NBan><MST>0319175854</MST></NBan></NDHDon></DLHDon></HDon>");
+            var bkavPdf = await GdtPortalProvider.TryDownloadVendorPdfFromXmlAsync(bkavXml);
+            Assert.NotNull(bkavPdf);
+            Assert.True(GdtPortalProvider.IsValidPdfSignature(bkavPdf));
+            Assert.True(bkavPdf!.Length > 50_000);
+
+            // 2. Hilo-Invoice / Xanh SM GSM (Hilo-SearchKey - gsm-einvoice.hilo.com.vn)
+            var hiloXml = Encoding.UTF8.GetBytes(@"<HDon><DLHDon Id=""DL""><TTChung><SHDon>33719374</SHDon></TTChung><NDHDon><NBan><MST>0110269067</MST></NBan></NDHDon><TTKhac><TTin><TTruong>Hilo-SearchKey</TTruong><DLieu>01M99SY4GQ91GTH4MFK43T9BM4</DLieu></TTin></TTKhac></DLHDon></HDon>");
+            var hiloPdf = await GdtPortalProvider.TryDownloadVendorPdfFromXmlAsync(hiloXml);
+            Assert.NotNull(hiloPdf);
+            Assert.True(GdtPortalProvider.IsValidPdfSignature(hiloPdf));
+            Assert.True(hiloPdf!.Length > 50_000);
+        }
     }
 }

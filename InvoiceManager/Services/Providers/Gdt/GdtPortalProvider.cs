@@ -35,6 +35,121 @@ namespace InvoiceManager.Services.Providers.Gdt
             new(StringComparer.OrdinalIgnoreCase);
         private static readonly object _tokenFileLock = new();
 
+        private static long _gdtCooldownUntilUtcTicks = 0;
+        private static long _lastGdtRequestUtcTicks = 0;
+        private static readonly SemaphoreSlim _gdtPacingLock = new(1, 1);
+
+        /// <summary>
+        /// Danh sách các chu kỳ ngày bị lỗi không thể quét được trong lần gọi FetchInvoicesAsync gần nhất
+        /// (để RemoteFetchJob cảnh báo rõ ràng thay vì bỏ sót âm thầm).
+        /// </summary>
+        public List<string> LastFetchFailedChunks { get; private set; } = new();
+
+        /// <summary>
+        /// Callback báo cáo tiến độ quét từng chu kỳ tháng lên UI theo thời gian thực.
+        /// </summary>
+        public Action<int, int, string>? OnFetchProgress { get; set; }
+
+        private static void RegisterGdtCooldown(TimeSpan duration)
+        {
+            var targetTicks = DateTime.UtcNow.Add(duration).Ticks;
+            while (true)
+            {
+                var current = Interlocked.Read(ref _gdtCooldownUntilUtcTicks);
+                if (current >= targetTicks) return;
+                if (Interlocked.CompareExchange(ref _gdtCooldownUntilUtcTicks, targetTicks, current) == current) return;
+            }
+        }
+
+        private static async Task WaitForGdtPacingAsync(int minGapMs, CancellationToken ct)
+        {
+            await _gdtPacingLock.WaitAsync(ct);
+            try
+            {
+                var nowUtc = DateTime.UtcNow;
+                var cooldownTicks = Interlocked.Read(ref _gdtCooldownUntilUtcTicks);
+                if (cooldownTicks > nowUtc.Ticks)
+                {
+                    var waitCooldown = TimeSpan.FromTicks(cooldownTicks - nowUtc.Ticks);
+                    if (waitCooldown > TimeSpan.Zero)
+                    {
+                        await Task.Delay(waitCooldown, ct);
+                        nowUtc = DateTime.UtcNow;
+                    }
+                }
+
+                if (minGapMs > 0)
+                {
+                    var lastTicks = Interlocked.Read(ref _lastGdtRequestUtcTicks);
+                    if (lastTicks > 0)
+                    {
+                        var elapsedMs = (nowUtc.Ticks - lastTicks) / TimeSpan.TicksPerMillisecond;
+                        if (elapsedMs < minGapMs)
+                        {
+                            await Task.Delay((int)(minGapMs - elapsedMs), ct);
+                        }
+                    }
+                }
+
+                Interlocked.Exchange(ref _lastGdtRequestUtcTicks, DateTime.UtcNow.Ticks);
+            }
+            finally
+            {
+                _gdtPacingLock.Release();
+            }
+        }
+
+        private static TimeSpan ResolveRetryAfterDelay(HttpResponseMessage response, int fallbackSeconds)
+        {
+            try
+            {
+                var retryAfter = response.Headers.RetryAfter;
+                if (retryAfter != null)
+                {
+                    if (retryAfter.Delta.HasValue && retryAfter.Delta.Value > TimeSpan.Zero)
+                    {
+                        var secs = Math.Clamp(retryAfter.Delta.Value.TotalSeconds, 2, 30);
+                        return TimeSpan.FromSeconds(secs);
+                    }
+                    if (retryAfter.Date.HasValue)
+                    {
+                        var delta = retryAfter.Date.Value - DateTimeOffset.UtcNow;
+                        if (delta > TimeSpan.Zero)
+                        {
+                            var secs = Math.Clamp(delta.TotalSeconds, 2, 30);
+                            return TimeSpan.FromSeconds(secs);
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            return TimeSpan.FromSeconds(fallbackSeconds);
+        }
+
+        private static readonly HttpClient _vendorHttpClient = CreateVendorHttpClient();
+
+        private static HttpClient CreateVendorHttpClient()
+        {
+            var handler = new SocketsHttpHandler
+            {
+                PooledConnectionLifetime = TimeSpan.FromMinutes(3),
+                PooledConnectionIdleTimeout = TimeSpan.FromMinutes(1),
+                MaxConnectionsPerServer = 12,
+                AutomaticDecompression = DecompressionMethods.All,
+                SslOptions = new System.Net.Security.SslClientAuthenticationOptions
+                {
+                    RemoteCertificateValidationCallback = (_, _, _, _) => true
+                }
+            };
+            var client = new HttpClient(handler)
+            {
+                Timeout = TimeSpan.FromSeconds(10)
+            };
+            client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+            return client;
+        }
+
         private static string GetTokenStoreFilePath()
         {
             var baseDir = Directory.GetCurrentDirectory();
@@ -786,7 +901,16 @@ namespace InvoiceManager.Services.Providers.Gdt
             string token,
             [EnumeratorCancellation] CancellationToken ct = default)
         {
-            var dateChunks = DateRangeSplitter.Split(req.FromDate, req.ToDate, 31);
+            LastFetchFailedChunks = new List<string>();
+
+            var effectiveToDate = req.ToDate;
+            if (req.FromDate.Date <= DateTime.Today && effectiveToDate.Date > DateTime.Today.AddDays(1))
+            {
+                effectiveToDate = DateTime.Today;
+            }
+
+            // Chia theo tháng dương lịch (01/MM -> cuối tháng MM) để không bao giờ vượt giới hạn 1 tháng của Cổng Thuế (HTTP 400 ở tháng 2/4/6/9/11)
+            var dateChunks = DateRangeSplitter.SplitByCalendarMonth(req.FromDate, effectiveToDate).ToList();
             var typesToFetch = new List<string>();
 
             if (req.InvoiceType == "All")
@@ -799,161 +923,377 @@ namespace InvoiceManager.Services.Providers.Gdt
                 typesToFetch.Add(req.InvoiceType);
             }
 
-            var client = CreateClient(token);
+            bool includeStandard = !string.Equals(req.CategoryType, "OnlyCashRegister", StringComparison.OrdinalIgnoreCase);
+            bool includeCashRegister = !string.Equals(req.CategoryType, "NoCashRegister", StringComparison.OrdinalIgnoreCase);
 
-            foreach (var chunk in dateChunks)
+            var workItems = new List<((DateTime Start, DateTime End) Chunk, string InvType, bool IsSco, string Endpoint)>();
+
+            // 1. Hóa đơn điện tử thông thường (/api/query/invoices/...)
+            if (includeStandard)
             {
-                foreach (var invType in typesToFetch)
+                foreach (var chunk in dateChunks)
+                {
+                    foreach (var invType in typesToFetch)
+                    {
+                        string ep = invType == "MuaVao"
+                            ? _options.PurchaseQueryEndpoint.TrimStart('/')
+                            : _options.SoldQueryEndpoint.TrimStart('/');
+                        workItems.Add((chunk, invType, false, ep));
+                    }
+                }
+            }
+
+            // 2. Hóa đơn khởi tạo từ Máy tính tiền (/api/sco-query/invoices/...)
+            if (includeCashRegister)
+            {
+                foreach (var chunk in dateChunks)
+                {
+                    foreach (var invType in typesToFetch)
+                    {
+                        string ep = invType == "MuaVao"
+                            ? "api/sco-query/invoices/purchase"
+                            : "api/sco-query/invoices/sold";
+                        workItems.Add((chunk, invType, true, ep));
+                    }
+                }
+            }
+
+            // Adaptive pacing: nhanh tối đa với khoảng ngắn (1 tháng), tự điều tiết nhịp khi quét nhiều tháng để tránh HTTP 429
+            int currentDelayMs = workItems.Count <= 2 ? 250 : 1600;
+            int consecutiveOk = 0;
+            int totalYielded = 0;
+            var yieldedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string? lastConnectionError = null;
+            var client = CreateClient(token);
+            var failedWorkItems = new List<((DateTime Start, DateTime End) Chunk, string InvType, bool IsSco, string Endpoint, string LastError)>();
+
+            async Task<(bool Succeeded, List<RemoteInvoice> Invoices, string? ErrorMsg)> ExecuteChunkAsync(
+                (DateTime Start, DateTime End) chunk,
+                string invType,
+                bool isSco,
+                string baseEndpoint,
+                int maxRateLimitRetries,
+                bool isRecoveryPass)
+            {
+                var collected = new List<RemoteInvoice>();
+                string? state = null;
+                bool hasMore = true;
+                int page = 1;
+                string? chunkErr = null;
+
+                var fromStr = chunk.Start.ToString("dd'/'MM'/'yyyy", CultureInfo.InvariantCulture);
+                var toStr = chunk.End.ToString("dd'/'MM'/'yyyy", CultureInfo.InvariantCulture);
+
+                while (hasMore)
                 {
                     ct.ThrowIfCancellationRequested();
+                    await WaitForGdtPacingAsync(isRecoveryPass ? Math.Max(currentDelayMs, 2500) : currentDelayMs, ct);
 
-                    string baseEndpoint = invType == "MuaVao" 
-                        ? _options.PurchaseQueryEndpoint.TrimStart('/') 
-                        : _options.SoldQueryEndpoint.TrimStart('/');
-
-                    string? state = null;
-                    bool hasMore = true;
-                    int page = 1;
-
-                    while (hasMore)
+                    var query = $"{baseEndpoint}?sort=tdlap:desc&size={_options.PageSize}";
+                    query += $"&search=tdlap=ge={fromStr}T00:00:00;tdlap=le={toStr}T23:59:59";
+                    if (!string.IsNullOrEmpty(state))
                     {
-                        ct.ThrowIfCancellationRequested();
-                        await ApplyRateLimitAsync(ct);
+                        query += $"&state={Uri.EscapeDataString(state)}";
+                    }
 
-                        // Cấu trúc URL query chuẩn của Cổng Thuế
-                        // tdlap=ge=dd/MM/yyyyT00:00:00;tdlap=le=dd/MM/yyyyT23:59:59
-                        var fromStr = chunk.Start.ToString("dd'/'MM'/'yyyy", CultureInfo.InvariantCulture);
-                        var toStr = chunk.End.ToString("dd'/'MM'/'yyyy", CultureInfo.InvariantCulture);
-                        var query = $"{baseEndpoint}?sort=tdlap:desc&size={_options.PageSize}";
-                        query += $"&search=tdlap=ge={fromStr}T00:00:00;tdlap=le={toStr}T23:59:59";
+                    _logger.LogInformation("Quét hóa đơn Cổng Thuế ({Type}{Sco}): {From} -> {To} | Trang {Page} | State: {State}",
+                        invType, isSco ? "-MTT" : "", fromStr, toStr, page, state ?? "INIT");
 
-                        if (!string.IsNullOrEmpty(state))
-                        {
-                            query += $"&state={Uri.EscapeDataString(state)}";
-                        }
+                    HttpResponseMessage? response = null;
+                    Exception? lastEx = null;
+                    bool hitRateLimit = false;
+                    int maxAttempts = Math.Max(4, maxRateLimitRetries);
 
-                        _logger.LogInformation("Quét hóa đơn Cổng Thuế ({Type}): {From} -> {To} | Trang {Page} | State: {State}",
-                            invType, fromStr, toStr, page, state ?? "INIT");
-
-                        HttpResponseMessage response;
+                    for (int attempt = 1; attempt <= maxAttempts; attempt++)
+                    {
                         try
                         {
-                            client.DefaultRequestHeaders.Remove("request-id");
-                            client.DefaultRequestHeaders.TryAddWithoutValidation("request-id", Guid.NewGuid().ToString());
-                            response = await client.GetAsync(query, ct);
+                            using var reqMsg = new HttpRequestMessage(HttpMethod.Get, query);
+                            reqMsg.Headers.TryAddWithoutValidation("request-id", Guid.NewGuid().ToString());
+                            if (attempt > 1)
+                            {
+                                reqMsg.Headers.ConnectionClose = true;
+                            }
+
+                            using var ctsQuery = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                            ctsQuery.CancelAfter(TimeSpan.FromSeconds(attempt == 1 ? 12 : 18));
+                            response = await client.SendAsync(reqMsg, ctsQuery.Token);
+                            lastEx = null;
+
+                            if (response.StatusCode == HttpStatusCode.Unauthorized)
+                            {
+                                InvalidateCachedToken(req.TaxCode);
+                                throw new InvalidOperationException("Phiên đăng nhập Cổng Thuế đã hết hạn (HTTP 401). Vui lòng bấm Đồng bộ lại để hệ thống tự đăng nhập mới.");
+                            }
+
+                            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+                            {
+                                hitRateLimit = true;
+                                consecutiveOk = 0;
+                                currentDelayMs = Math.Min(currentDelayMs + 500, 3500);
+                                var fallbackSecs = Math.Min(5 + (attempt - 1) * 4, 24);
+                                var backoff = ResolveRetryAfterDelay(response, fallbackSecs);
+                                RegisterGdtCooldown(backoff);
+                                chunkErr = "HTTP 429 (Too Many Requests)";
+                                _logger.LogWarning("Cổng Thuế giới hạn tốc độ (HTTP 429) ở chu kỳ {From}-{To} ({Type}{Sco}), thử lần {Attempt}/{Max}. Chờ {Sec:F1}s rồi quét lại...",
+                                    fromStr, toStr, invType, isSco ? "-MTT" : "", attempt, maxAttempts, backoff.TotalSeconds);
+
+                                if (attempt < maxAttempts)
+                                {
+                                    await Task.Delay(backoff, ct);
+                                    continue;
+                                }
+                                break;
+                            }
+
+                            if ((int)response.StatusCode >= 500 || response.StatusCode == HttpStatusCode.RequestTimeout)
+                            {
+                                chunkErr = $"HTTP {(int)response.StatusCode}";
+                                _logger.LogWarning("Cổng Thuế trả về lỗi tạm thời HTTP {Code} ở chu kỳ {From}-{To}, thử lần {Attempt}/{Max}...",
+                                    (int)response.StatusCode, fromStr, toStr, attempt, maxAttempts);
+                                if (attempt < maxAttempts)
+                                {
+                                    await Task.Delay(TimeSpan.FromSeconds(Math.Min(attempt * 2, 10)), ct);
+                                    continue;
+                                }
+                                break;
+                            }
+
+                            // 200 OK hoặc 400/403 -> thoát vòng lặp retry
+                            break;
+                        }
+                        catch (InvalidOperationException)
+                        {
+                            throw;
+                        }
+                        catch (Exception ex) when (attempt < maxAttempts && !ct.IsCancellationRequested)
+                        {
+                            lastEx = ex;
+                            chunkErr = ex.Message;
+                            _logger.LogWarning("Thử lần {Attempt}/{Max} truy vấn Cổng Thuế ({From} - {To}) bị ngắt/chậm ({Msg}). Đang kết nối lại...",
+                                attempt, maxAttempts, fromStr, toStr, ex.Message);
+                            await Task.Delay(TimeSpan.FromSeconds(Math.Min(attempt * 2, 8)), ct);
                         }
                         catch (Exception ex)
                         {
-                            _logger.LogWarning(ex, "Lỗi kết nối khi truy vấn hóa đơn từ Cổng Thuế đoạn ngày {From} - {To}", fromStr, toStr);
-                            break;
+                            lastEx = ex;
+                            chunkErr = ex.Message;
+                        }
+                    }
+
+                    if (response == null || !response.IsSuccessStatusCode)
+                    {
+                        // Không gọi Headless Chrome khi gặp HTTP 429 (cùng IP/JWT sẽ tiếp tục nhận 429 và làm chậm thêm)
+                        if (hitRateLimit)
+                        {
+                            return (false, collected, chunkErr ?? "HTTP 429 Too Many Requests");
                         }
 
-                        if (!response.IsSuccessStatusCode)
+                        if (lastEx != null)
+                        {
+                            chunkErr = lastEx.Message;
+                            _logger.LogWarning(lastEx, "Lỗi kết nối trực tiếp khi truy vấn Cổng Thuế đoạn ngày {From} - {To}. Chuyển sang Headless Chrome Agent...", fromStr, toStr);
+                        }
+                        else if (response != null)
                         {
                             var errBody = await response.Content.ReadAsStringAsync(ct);
-                            _logger.LogWarning("Truy vấn trực tiếp Cổng Thuế trả về mã {StatusCode} (URL: {Query}). Body: {ErrBody}. Thử lấy qua Headless Chrome Agent...", response.StatusCode, query, errBody);
-                            
-                            var searchArg = $"tdlap=ge={fromStr}T00:00:00;tdlap=le={toStr}T23:59:59";
-                            var agentFetchArgs = $"fetch-invoices --token \"{token}\" --endpoint \"/{baseEndpoint}\" --search \"{searchArg}\"";
-                            var agentFetchOut = await RunHeadlessAgentAsync(agentFetchArgs, ct);
-                            var agentInvoices = new List<RemoteInvoice>();
+                            chunkErr = $"HTTP {(int)response.StatusCode}: {ExtractGdtErrorMessage(errBody)}";
+                            _logger.LogWarning("Truy vấn trực tiếp Cổng Thuế trả về mã {StatusCode} (URL: {Query}). Body: {ErrBody}.", response.StatusCode, query, errBody);
 
-                            if (!string.IsNullOrEmpty(agentFetchOut))
+                            // Với HTTP 400 (tham số/ngày không hợp lệ) hoặc endpoint sco-query không hỗ trợ -> không cần gọi Headless Chrome
+                            if (response.StatusCode == HttpStatusCode.BadRequest || response.StatusCode == HttpStatusCode.NotFound)
                             {
-                                try
+                                return (false, collected, chunkErr);
+                            }
+                        }
+
+                        var searchArg = $"tdlap=ge={fromStr}T00:00:00;tdlap=le={toStr}T23:59:59";
+                        var agentFetchArgs = $"fetch-invoices --token \"{token}\" --endpoint \"/{baseEndpoint}\" --search \"{searchArg}\"";
+                        var agentFetchOut = await RunHeadlessAgentAsync(agentFetchArgs, ct);
+
+                        if (!string.IsNullOrEmpty(agentFetchOut))
+                        {
+                            try
+                            {
+                                using var fetchDoc = JsonDocument.Parse(agentFetchOut);
+                                if (fetchDoc.RootElement.TryGetProperty("success", out var sProp) && sProp.GetBoolean() &&
+                                    fetchDoc.RootElement.TryGetProperty("datas", out var arr) && arr.ValueKind == JsonValueKind.Array)
                                 {
-                                    using var fetchDoc = JsonDocument.Parse(agentFetchOut);
-                                    if (fetchDoc.RootElement.TryGetProperty("datas", out var arr) && arr.ValueKind == JsonValueKind.Array)
+                                    foreach (var item in arr.EnumerateArray())
                                     {
-                                        int rawAgentCount = 0;
-                                        foreach (var item in arr.EnumerateArray())
+                                        var remote = ParseInvoiceItem(item, invType, req.TaxCode);
+                                        if (remote != null)
                                         {
-                                            rawAgentCount++;
-                                            var remote = ParseInvoiceItem(item, invType, req.TaxCode);
-                                            if (remote != null)
-                                            {
-                                                agentInvoices.Add(remote);
-                                            }
+                                            if (isSco) remote.IsCashRegister = true;
+                                            collected.Add(remote);
                                         }
-                                        _logger.LogInformation("Headless Chrome Agent trả về {RawCount} bản ghi thô (Parse thành công: {SuccessCount})",
-                                            rawAgentCount, agentInvoices.Count);
                                     }
-                                    else if (fetchDoc.RootElement.TryGetProperty("message", out var agentErrMsg))
-                                    {
-                                        _logger.LogWarning("Headless Chrome Agent trả về lỗi: {Msg}", agentErrMsg.GetString());
-                                    }
+                                    return (true, collected, null);
                                 }
-                                catch (Exception ex)
+                                else if (fetchDoc.RootElement.TryGetProperty("message", out var agentErrMsg))
                                 {
-                                    _logger.LogWarning(ex, "Lỗi phân tích hóa đơn từ Headless Chrome Agent");
+                                    chunkErr = agentErrMsg.GetString();
+                                    _logger.LogWarning("Headless Chrome Agent trả về lỗi: {Msg}", chunkErr);
                                 }
                             }
-
-                            foreach (var remote in agentInvoices)
+                            catch (Exception ex)
                             {
-                                yield return remote;
-                            }
-                            break;
-                        }
-
-                        var content = await response.Content.ReadAsStringAsync(ct);
-                        using var doc = JsonDocument.Parse(content);
-                        var root = doc.RootElement;
-
-                        JsonElement itemsArray = default;
-                        if (root.TryGetProperty("datas", out var datasProp) && datasProp.ValueKind == JsonValueKind.Array)
-                        {
-                            itemsArray = datasProp;
-                        }
-                        else if (root.TryGetProperty("data", out var dataProp) && dataProp.ValueKind == JsonValueKind.Array)
-                        {
-                            itemsArray = dataProp;
-                        }
-                        else if (root.ValueKind == JsonValueKind.Array)
-                        {
-                            itemsArray = root;
-                        }
-
-                        int totalRawItems = 0;
-                        int parsedItemCount = 0;
-
-                        if (itemsArray.ValueKind == JsonValueKind.Array)
-                        {
-                            foreach (var item in itemsArray.EnumerateArray())
-                            {
-                                totalRawItems++;
-                                var remote = ParseInvoiceItem(item, invType, req.TaxCode);
-                                if (remote != null)
-                                {
-                                    parsedItemCount++;
-                                    yield return remote;
-                                }
+                                chunkErr = ex.Message;
+                                _logger.LogWarning(ex, "Lỗi phân tích hóa đơn từ Headless Chrome Agent");
                             }
                         }
 
-                        _logger.LogInformation("Cổng Thuế trả về {RawCount} bản ghi JSON thô (Bóc tách thành công: {SuccessCount}) cho chu kỳ {From} - {To}",
-                            totalRawItems, parsedItemCount, fromStr, toStr);
+                        return (false, collected, chunkErr ?? "Không kết nối được Cổng Thuế");
+                    }
 
-                        // Kiểm tra phân trang qua cursor "state"
-                        if (root.TryGetProperty("state", out var nextStateProp) && nextStateProp.ValueKind == JsonValueKind.String)
+                    // Thành công HTTP 200
+                    consecutiveOk++;
+                    if (consecutiveOk >= 4 && currentDelayMs > 1400)
+                    {
+                        currentDelayMs = Math.Max(1400, currentDelayMs - 100);
+                        consecutiveOk = 0;
+                    }
+
+                    var content = await response.Content.ReadAsStringAsync(ct);
+                    using var doc = JsonDocument.Parse(content);
+                    var root = doc.RootElement;
+
+                    JsonElement itemsArray = default;
+                    if (root.TryGetProperty("datas", out var datasProp) && datasProp.ValueKind == JsonValueKind.Array)
+                    {
+                        itemsArray = datasProp;
+                    }
+                    else if (root.TryGetProperty("data", out var dataProp) && dataProp.ValueKind == JsonValueKind.Array)
+                    {
+                        itemsArray = dataProp;
+                    }
+                    else if (root.ValueKind == JsonValueKind.Array)
+                    {
+                        itemsArray = root;
+                    }
+
+                    int totalRawItems = 0;
+                    int parsedItemCount = 0;
+
+                    if (itemsArray.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var item in itemsArray.EnumerateArray())
                         {
-                            var nextState = nextStateProp.GetString();
-                            if (!string.IsNullOrEmpty(nextState) && nextState != state && totalRawItems > 0)
+                            totalRawItems++;
+                            var remote = ParseInvoiceItem(item, invType, req.TaxCode);
+                            if (remote != null)
                             {
-                                state = nextState;
-                                page++;
+                                if (isSco) remote.IsCashRegister = true;
+                                parsedItemCount++;
+                                collected.Add(remote);
                             }
-                            else
-                            {
-                                hasMore = false;
-                            }
+                        }
+                    }
+
+                    _logger.LogInformation("Cổng Thuế trả về {RawCount} bản ghi JSON thô (Bóc tách thành công: {SuccessCount}) cho chu kỳ {From} - {To} ({Type}{Sco})",
+                        totalRawItems, parsedItemCount, fromStr, toStr, invType, isSco ? "-MTT" : "");
+
+                    if (root.TryGetProperty("state", out var nextStateProp) && nextStateProp.ValueKind == JsonValueKind.String)
+                    {
+                        var nextState = nextStateProp.GetString();
+                        if (!string.IsNullOrEmpty(nextState) && nextState != state && totalRawItems > 0)
+                        {
+                            state = nextState;
+                            page++;
                         }
                         else
                         {
                             hasMore = false;
                         }
                     }
+                    else
+                    {
+                        hasMore = false;
+                    }
                 }
+
+                return (true, collected, null);
+            }
+
+            int workIdx = 0;
+            foreach (var work in workItems)
+            {
+                ct.ThrowIfCancellationRequested();
+                workIdx++;
+
+                var typeLabel = work.InvType == "MuaVao" ? "Mua vào" : "Bán ra";
+                var scoLabel = work.IsSco ? " (Máy tính tiền)" : "";
+                var periodLabel = $"{work.Chunk.Start:dd/MM/yyyy} - {work.Chunk.End:dd/MM/yyyy}";
+                OnFetchProgress?.Invoke(workIdx, workItems.Count,
+                    $"Đang quét HĐ {typeLabel}{scoLabel} kỳ {periodLabel} ({workIdx}/{workItems.Count})...");
+
+                var (ok, batch, errMsg) = await ExecuteChunkAsync(work.Chunk, work.InvType, work.IsSco, work.Endpoint, maxRateLimitRetries: 6, isRecoveryPass: false);
+                foreach (var r in batch)
+                {
+                    var dedupKey = $"{r.InvoiceType}_{r.SellerTaxCode}_{r.InvoiceSymbol}_{r.InvoiceNumber}";
+                    if (yieldedKeys.Add(dedupKey))
+                    {
+                        totalYielded++;
+                        yield return r;
+                    }
+                }
+
+                if (!ok)
+                {
+                    lastConnectionError = errMsg;
+                    failedWorkItems.Add((work.Chunk, work.InvType, work.IsSco, work.Endpoint, errMsg ?? "Lỗi không xác định"));
+                }
+            }
+
+            // Vòng quét bù (Recovery Pass): nếu có bất kỳ tháng nào bị ngắt/429 ở vòng chính, chờ 10s rồi tự quét bù toàn bộ để đảm bảo KHÔNG BỎ SÓT HÓA ĐƠN!
+            if (failedWorkItems.Count > 0)
+            {
+                _logger.LogWarning("Phát hiện {Count} chu kỳ quét chưa hoàn tất. Đợi 10 giây làm mát kết nối rồi tự động quét bù...", failedWorkItems.Count);
+                OnFetchProgress?.Invoke(workItems.Count, workItems.Count,
+                    $"Đang tự động quét bù {failedWorkItems.Count} kỳ bị Cổng Thuế giới hạn tốc độ...");
+                await Task.Delay(TimeSpan.FromSeconds(10), ct);
+
+                int recIdx = 0;
+                foreach (var fw in failedWorkItems)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    recIdx++;
+                    var typeLabel = fw.InvType == "MuaVao" ? "Mua vào" : "Bán ra";
+                    var scoLabel = fw.IsSco ? " (MTT)" : "";
+                    var periodLabel = $"{fw.Chunk.Start:dd/MM/yyyy} - {fw.Chunk.End:dd/MM/yyyy}";
+                    OnFetchProgress?.Invoke(recIdx, failedWorkItems.Count,
+                        $"Đang quét bù {typeLabel}{scoLabel} kỳ {periodLabel} ({recIdx}/{failedWorkItems.Count})...");
+
+                    var (ok, batch, errMsg) = await ExecuteChunkAsync(fw.Chunk, fw.InvType, fw.IsSco, fw.Endpoint, maxRateLimitRetries: 6, isRecoveryPass: true);
+                    foreach (var r in batch)
+                    {
+                        var dedupKey = $"{r.InvoiceType}_{r.SellerTaxCode}_{r.InvoiceSymbol}_{r.InvoiceNumber}";
+                        if (yieldedKeys.Add(dedupKey))
+                        {
+                            totalYielded++;
+                            yield return r;
+                        }
+                    }
+
+                    if (!ok)
+                    {
+                        lastConnectionError = errMsg ?? fw.LastError;
+                        var failDesc = $"{typeLabel}{scoLabel} [{periodLabel}]: {lastConnectionError}";
+                        LastFetchFailedChunks.Add(failDesc);
+                        _logger.LogError("Quét bù vẫn thất bại cho {Desc}", failDesc);
+                    }
+                    else
+                    {
+                        _logger.LogInformation("Quét bù thành công {Count} HĐ cho {Type}{Sco} [{Period}]", batch.Count, typeLabel, scoLabel, periodLabel);
+                    }
+                }
+            }
+
+            // Nếu toàn bộ các lượt quét đều bị lỗi kết nối / tường lửa Cổng Thuế ngắt (không phải do không có hóa đơn) -> Báo lỗi rõ ràng thay vì báo 0 hóa đơn!
+            if (totalYielded == 0 && workItems.Count > 0 && LastFetchFailedChunks.Count >= workItems.Count)
+            {
+                throw new InvalidOperationException(
+                    $"Cổng Tổng cục Thuế (hoadondientu.gdt.gov.vn) đang tạm ngắt kết nối hoặc giới hạn lưu lượng truy cập ({lastConnectionError ?? "Connection reset"}). Vui lòng đợi 30-60 giây rồi bấm Đồng bộ lại.");
             }
         }
 
@@ -1529,10 +1869,12 @@ namespace InvoiceManager.Services.Providers.Gdt
             return rawBody.Length > 200 ? rawBody.Substring(0, 200) + "..." : rawBody;
         }
 
-        public async Task<DownloadInvoiceResult> DownloadAllInvoiceFilesAsync(RemoteInvoice inv, string token, CancellationToken ct = default)
+        public Task<DownloadInvoiceResult> DownloadAllInvoiceFilesAsync(RemoteInvoice inv, string token, CancellationToken ct = default)
+            => DownloadAllInvoiceFilesAsync(inv, token, includePdf: true, ct);
+
+        public async Task<DownloadInvoiceResult> DownloadAllInvoiceFilesAsync(RemoteInvoice inv, string token, bool includePdf, CancellationToken ct = default)
         {
             var result = new DownloadInvoiceResult();
-            await ApplyRateLimitAsync(ct);
             var client = CreateClient(token);
 
             client.DefaultRequestHeaders.Accept.Clear();
@@ -1563,46 +1905,90 @@ namespace InvoiceManager.Services.Providers.Gdt
 
             byte[]? rawBytes = null;
             string? lastError = null;
+            bool abortFallbackAttempts = false;
 
             foreach (var attempt in queryAttempts)
             {
+                if (abortFallbackAttempts) break;
+
                 var tryUrl = $"{attempt.Endpoint}?nbmst={Uri.EscapeDataString(nbmst)}&khhdon={Uri.EscapeDataString(attempt.Khhdon)}&shdon={Uri.EscapeDataString(attempt.Shdon)}&khmshdon={Uri.EscapeDataString(attempt.Khmshdon)}";
-                try
+                for (int netTry = 1; netTry <= 4; netTry++)
                 {
-                    client.DefaultRequestHeaders.Remove("request-id");
-                    client.DefaultRequestHeaders.TryAddWithoutValidation("request-id", Guid.NewGuid().ToString());
-                    client.DefaultRequestHeaders.Remove("Action");
-                    client.DefaultRequestHeaders.TryAddWithoutValidation("Action", Uri.EscapeDataString("Xuất xml (hóa đơn)"));
-
-                    using var ctsTry = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    ctsTry.CancelAfter(TimeSpan.FromSeconds(10));
-                    var resp = await client.GetAsync(tryUrl, ctsTry.Token);
-                    if (resp.IsSuccessStatusCode)
+                    try
                     {
-                        var b = await resp.Content.ReadAsByteArrayAsync(ct);
-                        if (b != null && b.Length > 0 && !IsInvalidOrErrorPayload(b))
+                        await WaitForGdtPacingAsync(650, ct);
+
+                        using var reqMsg = new HttpRequestMessage(HttpMethod.Get, tryUrl);
+                        reqMsg.Headers.TryAddWithoutValidation("request-id", Guid.NewGuid().ToString());
+                        reqMsg.Headers.TryAddWithoutValidation("Action", Uri.EscapeDataString("Xuất xml (hóa đơn)"));
+                        if (netTry > 1)
                         {
-                            rawBytes = b;
+                            reqMsg.Headers.ConnectionClose = true;
+                        }
+
+                        using var ctsTry = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        ctsTry.CancelAfter(TimeSpan.FromSeconds(14));
+                        var resp = await client.SendAsync(reqMsg, ctsTry.Token);
+                        if (resp.IsSuccessStatusCode)
+                        {
+                            var b = await resp.Content.ReadAsByteArrayAsync(ct);
+                            if (b != null && b.Length > 0 && !IsInvalidOrErrorPayload(b))
+                            {
+                                rawBytes = b;
+                                break;
+                            }
+                        }
+                        else if (resp.StatusCode == HttpStatusCode.TooManyRequests)
+                        {
+                            var backoff = ResolveRetryAfterDelay(resp, Math.Min(4 * netTry, 14));
+                            RegisterGdtCooldown(backoff);
+                            lastError = "HTTP 429: Cổng Thuế tạm giới hạn tốc độ tải tệp";
+                            _logger.LogWarning("Tải XML {Sym}-{Num} gặp HTTP 429 (lần {Try}/4). Chờ {Sec:F1}s rồi thử lại...",
+                                attempt.Khhdon, attempt.Shdon, netTry, backoff.TotalSeconds);
+                            if (netTry < 4 && !ct.IsCancellationRequested)
+                            {
+                                await Task.Delay(backoff, ct);
+                                continue;
+                            }
+                            abortFallbackAttempts = true;
                             break;
                         }
+                        else
+                        {
+                            var errBody = await resp.Content.ReadAsStringAsync(ct);
+                            lastError = $"HTTP {(int)resp.StatusCode}: {ExtractGdtErrorMessage(errBody)}";
+                            if (resp.StatusCode == HttpStatusCode.Unauthorized || resp.StatusCode == HttpStatusCode.Forbidden)
+                            {
+                                abortFallbackAttempts = true;
+                                break;
+                            }
+                            if ((int)resp.StatusCode >= 500 && netTry < 3 && !ct.IsCancellationRequested)
+                            {
+                                await Task.Delay(TimeSpan.FromSeconds(netTry * 2), ct);
+                                continue;
+                            }
+                        }
+                        break;
                     }
-                    else
+                    catch (Exception exTry)
                     {
-                        var errBody = await resp.Content.ReadAsStringAsync(ct);
-                        lastError = $"HTTP {(int)resp.StatusCode}: {ExtractGdtErrorMessage(errBody)}";
-                        if (resp.StatusCode == HttpStatusCode.Unauthorized || resp.StatusCode == HttpStatusCode.Forbidden)
+                        lastError = exTry.Message;
+                        _logger.LogWarning("Thử tải tệp (lần {Try}/4) cho {Sym}-{Num} gặp ngoại lệ: {Msg}", netTry, attempt.Khhdon, attempt.Shdon, exTry.Message);
+                        if (netTry < 3 && !ct.IsCancellationRequested)
+                        {
+                            await Task.Delay(TimeSpan.FromSeconds(netTry), ct);
+                        }
+                        else
                         {
                             break;
                         }
                     }
                 }
-                catch (Exception exTry)
-                {
-                    lastError = exTry.Message;
-                    _logger.LogWarning("Thử tải tệp cho {Sym}-{Num} gặp ngoại lệ: {Msg}", attempt.Khhdon, attempt.Shdon, exTry.Message);
-                }
 
-                await ApplyRateLimitAsync(ct);
+                if (rawBytes != null && rawBytes.Length > 0)
+                {
+                    break;
+                }
             }
 
             if (rawBytes == null || rawBytes.Length == 0)
@@ -1690,6 +2076,11 @@ namespace InvoiceManager.Services.Providers.Gdt
                         Sha256Hash = ComputeSha256(rawBytes)
                     });
                 }
+            }
+
+            if (!includePdf)
+            {
+                return result;
             }
 
             // 1b. Ưu tiên hàng đầu: Tải trực tiếp file PDF bản thể hiện gốc từ hệ thống Nhà cung cấp HĐĐT
@@ -1801,17 +2192,26 @@ namespace InvoiceManager.Services.Providers.Gdt
                     var htmlPath = Path.Combine(tempWorkDir, "invoice.html");
                     if (!File.Exists(htmlPath)) return null;
 
-                    // Giữ nguyên hình nền (viewinvoice-bg.jpg), khung viền đôi và dấu tích chữ ký số (sign-check.jpg) của Tổng cục Thuế khi in PDF
+                    // Giữ nguyên hình nền (viewinvoice-bg.jpg), khung viền đôi và dấu tích chữ ký số (sign-check.jpg) của Tổng cục Thuế khi in PDF,
+                    // đồng thời căn lề chuẩn A4 gọn gàng để hóa đơn ngắn không bị tràn sang trang 2
                     var htmlContent = await File.ReadAllTextAsync(htmlPath, Encoding.UTF8, ct);
                     const string printPreserveCss = @"<style>
+                        @page { size: A4 portrait; margin: 6mm; }
                         @media print {
                             * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+                            html, body { margin: 0 !important; padding: 0 !important; }
                             .main-page {
+                                zoom: 0.86;
+                                width: 100% !important;
+                                max-width: 100% !important;
+                                margin: 0 auto !important;
+                                padding: 14px 18px !important;
                                 background-image: url(viewinvoice-bg.jpg) !important;
                                 background-repeat: no-repeat !important;
                                 background-position: center center !important;
-                                background-size: 180% !important;
+                                background-size: 135% !important;
                                 border: 3px double rgba(145, 87, 21, 0.69) !important;
+                                box-sizing: border-box !important;
                             }
                         }
                     </style>";
@@ -1925,12 +2325,8 @@ namespace InvoiceManager.Services.Providers.Gdt
                     }
                 }
 
-                using var handler = new HttpClientHandler
-                {
-                    ServerCertificateCustomValidationCallback = (_, _, _, _) => true
-                };
-                using var httpClient = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
-                httpClient.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+                // Tái sử dụng HttpClient pooling toàn cục để không phải bắt tay TCP/TLS lại trên từng hóa đơn
+                var httpClient = _vendorHttpClient;
 
                 // =========================================================================
                 // 1. VIETTEL SInvoice (MSTTCGP: 0100109106 - vinvoice.viettel.vn)
@@ -1945,8 +2341,8 @@ namespace InvoiceManager.Services.Providers.Gdt
                 {
                     string[] viettelGetUrls =
                     {
-                        $"https://api-vinvoice.viettel.vn/services/einvoiceapplication/sync/utility/generatePDF?reservationCode={Uri.EscapeDataString(viettelSecret)}&supplierTaxCode={Uri.EscapeDataString(sellerTaxCode)}&taxCode={Uri.EscapeDataString(sellerTaxCode)}",
-                        $"https://api-vinvoice.viettel.vn/services/einvoicequery/sync/utility/generatePDF?reservationCode={Uri.EscapeDataString(viettelSecret)}&supplierTaxCode={Uri.EscapeDataString(sellerTaxCode)}&taxCode={Uri.EscapeDataString(sellerTaxCode)}"
+                        $"https://api-vinvoice.viettel.vn/services/einvoicequery/sync/utility/generatePDF?reservationCode={Uri.EscapeDataString(viettelSecret)}&supplierTaxCode={Uri.EscapeDataString(sellerTaxCode)}&taxCode={Uri.EscapeDataString(sellerTaxCode)}",
+                        $"https://api-vinvoice.viettel.vn/services/einvoiceapplication/sync/utility/generatePDF?reservationCode={Uri.EscapeDataString(viettelSecret)}&supplierTaxCode={Uri.EscapeDataString(sellerTaxCode)}&taxCode={Uri.EscapeDataString(sellerTaxCode)}"
                     };
 
                     foreach (var vUrl in viettelGetUrls)
@@ -2267,7 +2663,157 @@ namespace InvoiceManager.Services.Providers.Gdt
                 }
 
                 // =========================================================================
-                // 8. DIRECT PDF / EMBEDDED BASE64 PDF URL IN XML (<TTin> / <DLQRCode>)
+                // 8. BKAV eHoadon (MSTTCGP: 0101360697 - van.ehoadon.vn)
+                // Trường XML: <DLHDon Id="{InvoiceGUID}"> (KHÔNG yêu cầu Captcha)
+                // =========================================================================
+                if (!string.IsNullOrWhiteSpace(dlhdonId) &&
+                    Guid.TryParse(dlhdonId, out _) &&
+                    (string.Equals(msttcgp, "0101360697", StringComparison.OrdinalIgnoreCase) ||
+                     xmlText.Contains("ehoadon.vn", StringComparison.OrdinalIgnoreCase) ||
+                     xmlText.Contains("bkav", StringComparison.OrdinalIgnoreCase)))
+                {
+                    try
+                    {
+                        var bkavCookies = new CookieContainer();
+                        using var bkavHandler = new SocketsHttpHandler
+                        {
+                            CookieContainer = bkavCookies,
+                            UseCookies = true,
+                            AutomaticDecompression = DecompressionMethods.All,
+                            SslOptions = new System.Net.Security.SslClientAuthenticationOptions
+                            {
+                                RemoteCertificateValidationCallback = (_, _, _, _) => true
+                            }
+                        };
+                        using var bkavClient = new HttpClient(bkavHandler) { Timeout = TimeSpan.FromSeconds(12) };
+                        bkavClient.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+
+                        var lookupUrl = $"https://van.ehoadon.vn/Lookup?InvoiceGUID={Uri.EscapeDataString(dlhdonId)}";
+                        var lookupResp = await bkavClient.GetAsync(lookupUrl, ct);
+                        if (lookupResp.IsSuccessStatusCode)
+                        {
+                            var lookupHtml = await lookupResp.Content.ReadAsStringAsync(ct);
+                            var mPdfRel = System.Text.RegularExpressions.Regex.Match(
+                                lookupHtml,
+                                @"(/Invoice_View/[^""'\s<>]+\.pdf[^""'\s<>]*)",
+                                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                            if (mPdfRel.Success)
+                            {
+                                var pdfUrl = "https://van.ehoadon.vn" + WebUtility.HtmlDecode(mPdfRel.Groups[1].Value);
+                                using var pdfReq = new HttpRequestMessage(HttpMethod.Get, pdfUrl);
+                                pdfReq.Headers.TryAddWithoutValidation("Referer", lookupUrl);
+                                var pdfResp = await bkavClient.SendAsync(pdfReq, ct);
+                                if (pdfResp.IsSuccessStatusCode)
+                                {
+                                    var b = await pdfResp.Content.ReadAsByteArrayAsync(ct);
+                                    if (IsValidPdfSignature(b) && b.Length > 3500)
+                                    {
+                                        return b;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+                }
+
+                // =========================================================================
+                // 9. HILO-INVOICE / TVAN HILO (Xanh SM GSM 0110269067 & các DN dùng Hilo)
+                // Trường XML: <TTruong>Hilo-SearchKey</TTruong> (Cổng công khai không Captcha)
+                // =========================================================================
+                if (ttinMap.TryGetValue("Hilo-SearchKey", out var hiloSearchKey) && !string.IsNullOrWhiteSpace(hiloSearchKey))
+                {
+                    var hiloPortals = new List<string>();
+                    foreach (var kv in ttinMap)
+                    {
+                        if (kv.Value.Contains("hilo.com.vn", StringComparison.OrdinalIgnoreCase) &&
+                            kv.Value.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                        {
+                            hiloPortals.Add(kv.Value.TrimEnd('/'));
+                        }
+                    }
+
+                    var baseMst = (sellerTaxCode ?? string.Empty).Split('-')[0].Trim();
+                    if (baseMst == "0110269067")
+                    {
+                        hiloPortals.Add("https://gsm-einvoice.hilo.com.vn");
+                    }
+                    if (!string.IsNullOrWhiteSpace(baseMst))
+                    {
+                        hiloPortals.Add($"https://{baseMst}-einvoice.hilo.com.vn");
+                        hiloPortals.Add($"https://{baseMst}-cportal.hilo.com.vn");
+                    }
+
+                    foreach (var portalBase in hiloPortals.Distinct(StringComparer.OrdinalIgnoreCase))
+                    {
+                        try
+                        {
+                            var hiloCookies = new CookieContainer();
+                            using var hiloHandler = new SocketsHttpHandler
+                            {
+                                CookieContainer = hiloCookies,
+                                UseCookies = true,
+                                AutomaticDecompression = DecompressionMethods.All,
+                                SslOptions = new System.Net.Security.SslClientAuthenticationOptions
+                                {
+                                    RemoteCertificateValidationCallback = (_, _, _, _) => true
+                                }
+                            };
+                            using var hiloClient = new HttpClient(hiloHandler) { Timeout = TimeSpan.FromSeconds(10) };
+                            hiloClient.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+
+                            var homeResp = await hiloClient.GetAsync($"{portalBase}/", ct);
+                            if (!homeResp.IsSuccessStatusCode) continue;
+                            var homeHtml = await homeResp.Content.ReadAsStringAsync(ct);
+
+                            // Chỉ xử lý tự động nếu cổng tra cứu công khai không yêu cầu Captcha
+                            if (homeHtml.Contains("captcha", StringComparison.OrdinalIgnoreCase)) continue;
+
+                            var formFields = new List<KeyValuePair<string, string>>
+                            {
+                                new("Filter.SearchKey", hiloSearchKey)
+                            };
+                            var mToken = System.Text.RegularExpressions.Regex.Match(
+                                homeHtml,
+                                @"name=""__RequestVerificationToken""[^>]*value=""([^""]+)""",
+                                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                            if (mToken.Success)
+                            {
+                                formFields.Add(new("__RequestVerificationToken", mToken.Groups[1].Value));
+                            }
+
+                            using var postReq = new HttpRequestMessage(HttpMethod.Post, $"{portalBase}/")
+                            {
+                                Content = new FormUrlEncodedContent(formFields)
+                            };
+                            postReq.Headers.TryAddWithoutValidation("Referer", $"{portalBase}/");
+                            var searchResp = await hiloClient.SendAsync(postReq, ct);
+                            if (!searchResp.IsSuccessStatusCode) continue;
+
+                            var searchHtml = await searchResp.Content.ReadAsStringAsync(ct);
+                            var mInvId = System.Text.RegularExpressions.Regex.Match(
+                                searchHtml,
+                                @"ShowInvTemplate\(\s*'([0-9a-fA-F-]+)'",
+                                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                            if (!mInvId.Success) continue;
+
+                            var invGuid = mInvId.Groups[1].Value;
+                            var pdfResp = await hiloClient.GetAsync($"{portalBase}/Inv/GetPdf?ID={Uri.EscapeDataString(invGuid)}", ct);
+                            if (pdfResp.IsSuccessStatusCode)
+                            {
+                                var b = await pdfResp.Content.ReadAsByteArrayAsync(ct);
+                                if (IsValidPdfSignature(b) && b.Length > 3500)
+                                {
+                                    return b;
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                }
+
+                // =========================================================================
+                // 10. DIRECT PDF / EMBEDDED BASE64 PDF URL IN XML (<TTin> / <DLQRCode>)
                 // Hỗ trợ tự động mọi nhà cung cấp nhúng link tải PDF trực tiếp hoặc Base64 PDF trong XML
                 // =========================================================================
                 foreach (var kv in ttinMap)

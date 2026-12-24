@@ -17,7 +17,7 @@
         failed: 0,
         completed: 0,
         activeWorkers: 0,
-        maxConcurrency: 2,
+        maxConcurrency: 4,
         queueIndex: 0,
         isCancelled: false,
         processedIds: []

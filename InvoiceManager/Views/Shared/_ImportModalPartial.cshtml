@@ -484,8 +484,7 @@
             loadSavedConnection();
         });
 
-        // Tự động tải trước ngay khi script nạp vào trang
-        setTimeout(loadCaptcha, 300);
+        // Chỉ tải Captcha khi người dùng thực sự mở Modal Import (không spam Cổng Thuế mỗi lần tải trang)
 
         // Submit Form Kết Nối Cổng Thuế
         document.getElementById('formRemoteFetch')?.addEventListener('submit', async function (e) {

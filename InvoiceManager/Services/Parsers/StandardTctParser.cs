@@ -123,6 +123,9 @@ namespace InvoiceManager.Services.Parsers
                             ttruong.Contains("Mã bảo mật", StringComparison.OrdinalIgnoreCase) ||
                             ttruong.Contains("QuanLy_SoBaoMat", StringComparison.OrdinalIgnoreCase) ||
                             ttruong.Contains("TransactionID", StringComparison.OrdinalIgnoreCase) ||
+                            ttruong.Equals("Hilo-SearchKey", StringComparison.OrdinalIgnoreCase) ||
+                            ttruong.Equals("Mã TC", StringComparison.OrdinalIgnoreCase) ||
+                            ttruong.Equals("MTCuu", StringComparison.OrdinalIgnoreCase) ||
                             ttruong.Equals("MNHDon", StringComparison.OrdinalIgnoreCase) ||
                             ttruong.Equals("FKey", StringComparison.OrdinalIgnoreCase) ||
                             ttruong.Equals("LookupCode", StringComparison.OrdinalIgnoreCase) ||
@@ -141,7 +144,8 @@ namespace InvoiceManager.Services.Parsers
                         {
                             result.ReplacedOrAdjustedNote = dlieu;
                         }
-                        else if (ttruong.Contains("Website", StringComparison.OrdinalIgnoreCase) ||
+                        else if (ttruong.Equals("PortalLink", StringComparison.OrdinalIgnoreCase) ||
+                                 ttruong.Contains("Website", StringComparison.OrdinalIgnoreCase) ||
                                  ttruong.Contains("Tra cứu", StringComparison.OrdinalIgnoreCase))
                         {
                             if (dlieu.StartsWith("http", StringComparison.OrdinalIgnoreCase))
@@ -458,6 +462,10 @@ namespace InvoiceManager.Services.Parsers
             // VietInvoice / ICORP (CÔNG TY CỔ PHẦN ICORP)
             if (gp == "0106870211" || stc == "0106870211")
                 return "https://tracuuhoadon.vietinvoice.vn";
+
+            // Hilo-Invoice / Xanh SM GSM
+            if (stc.StartsWith("0110269067", StringComparison.OrdinalIgnoreCase))
+                return "https://gsm-einvoice.hilo.com.vn";
 
             // EasyInvoice (Softdreams) / Visnam Vin-HOADON
             if (gp == "0401486901" || stc == "0401486901")

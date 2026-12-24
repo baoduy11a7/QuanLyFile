@@ -566,28 +566,44 @@
 </div>
 
 <!-- Modal Xem Thể Hiện Hóa Đơn Tích Hợp Trên Dashboard -->
+<style>
+    #invoiceModal .invoice-viewer-dialog {
+        width: 96vw;
+        max-width: 1420px;
+        height: 94vh;
+        max-height: 94vh;
+        margin: 3vh auto;
+    }
+    #invoiceModal .invoice-viewer-dialog.modal-fullscreen {
+        width: 100vw !important;
+        max-width: 100vw !important;
+        height: 100vh !important;
+        max-height: 100vh !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+    #invoiceModal .invoice-viewer-dialog.modal-fullscreen .modal-content {
+        border-radius: 0 !important;
+    }
+</style>
 <div class="modal fade overflow-hidden" id="invoiceModal" tabindex="-1" aria-labelledby="invoiceModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered my-0" style="height: 92vh; max-height: 92vh; padding: 6px; max-width: 960px; width: 92%;">
-        <div class="modal-content h-100 overflow-hidden d-flex flex-column shadow-lg border-0 rounded-4">
-            <div class="modal-header bg-light d-flex justify-content-between align-items-center py-2 px-3 flex-shrink-0 border-bottom">
+    <div class="modal-dialog invoice-viewer-dialog">
+        <div class="modal-content h-100 overflow-hidden d-flex flex-column shadow-lg border-0 rounded-3">
+            <div class="modal-header bg-light d-flex justify-content-between align-items-center py-1.5 px-3 flex-shrink-0 border-bottom">
                 <div class="d-flex align-items-center gap-2">
                     <h5 class="modal-title fw-bold mb-0 text-dark fs-6" id="invoiceModalLabel">
                         <i class="bi bi-receipt text-primary me-2"></i> Chi tiết Hóa đơn Điện tử
                     </h5>
-                    <button type="button" class="btn btn-outline-secondary btn-sm py-1 px-2" id="btnToggleDashboardModalFullscreen" onclick="toggleDashboardModalFullscreen()" title="Bật/Tắt chế độ toàn màn hình">
+                    <button type="button" class="btn btn-outline-secondary btn-sm py-0.5 px-2" id="btnToggleDashboardModalFullscreen" onclick="toggleDashboardModalFullscreen()" title="Bật/Tắt chế độ toàn màn hình">
                         <i class="bi bi-arrows-fullscreen"></i>
                     </button>
                 </div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            <div class="modal-body p-0 flex-grow-1 d-flex flex-column" id="invoiceModalBody" style="height: calc(92vh - 105px); min-height: 580px; background: #525659;">
+            <div class="modal-body p-0 flex-grow-1 d-flex flex-column" id="invoiceModalBody" style="min-height: 0; overflow: hidden; background: #2b2d30;">
                 <div class="d-flex justify-content-center align-items-center h-100 py-5">
                     <div class="spinner-border text-primary" role="status"></div>
                 </div>
-            </div>
-            <div class="modal-footer bg-light d-flex justify-content-between flex-shrink-0 border-top py-2 px-3">
-                <div id="invoiceModalFooterActions"></div>
-                <button type="button" class="btn btn-secondary btn-sm px-3 fw-semibold" data-bs-dismiss="modal">Đóng</button>
             </div>
         </div>
     </div>
@@ -718,13 +734,6 @@
 
             $.get('/Invoice/Detail/' + id, function(html) {
                 $('#invoiceModalBody').html(html);
-                $('#invoiceModalFooterActions').html(
-                    '<div class="d-flex gap-2 flex-wrap">' +
-                        '<a href="/Invoice/ViewHtml/' + id + '" target="_blank" class="btn btn-outline-primary btn-sm fw-semibold"><i class="bi bi-printer me-1"></i> In hóa đơn</a> ' +
-                        '<a href="/api/invoices/' + id + '/original-pdf" target="_blank" class="btn btn-danger btn-sm fw-semibold"><i class="bi bi-file-earmark-pdf-fill me-1"></i> Tải PDF gốc</a> ' +
-                        '<a href="/Invoice/ViewRawXml/' + id + '" target="_blank" class="btn btn-outline-secondary btn-sm"><i class="bi bi-filetype-xml me-1"></i> Xem XML</a>' +
-                    '</div>'
-                );
             }).fail(function() {
                 $('#invoiceModalBody').html('<div class="alert alert-danger m-3">Không thể tải thông tin hóa đơn.</div>');
             });

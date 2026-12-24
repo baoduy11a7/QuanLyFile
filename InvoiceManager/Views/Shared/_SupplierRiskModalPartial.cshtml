@@ -530,16 +530,34 @@
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'RequestVerificationToken': $('input[name="__RequestVerificationToken"]').val()
+                'RequestVerificationToken': $('input[name="__RequestVerificationToken"]').val() || ''
             },
             body: JSON.stringify({
-                fromDate: $('#riskFromDate').val(),
-                toDate: $('#riskToDate').val(),
-                suppliers: riskSuppliersData
+                fromDate: ($('#riskFromDate').val() || '').trim(),
+                toDate: ($('#riskToDate').val() || '').trim(),
+                suppliers: riskSuppliersData.map(function(s) {
+                    return {
+                        taxCode: s.taxCode || '',
+                        name: s.name || '',
+                        address: s.address || '',
+                        invoiceCount: s.invoiceCount || 0,
+                        totalAmount: s.totalAmount || 0,
+                        status: s.status || '',
+                        riskLevel: s.riskLevel || 'Normal',
+                        riskReason: s.riskReason || null,
+                        checkedAt: s.checkedAt ? (s.checkedAt instanceof Date ? s.checkedAt.toISOString() : String(s.checkedAt)) : null
+                    };
+                })
             })
         })
         .then(function(res) {
-            if (!res.ok) throw new Error('Lỗi khi xuất file Excel');
+            if (!res.ok) {
+                return res.text().then(function(t) {
+                    var msg = 'Lỗi khi xuất file Excel (HTTP ' + res.status + ')';
+                    try { var j = JSON.parse(t); if (j && j.message) msg = j.message; } catch(e) {}
+                    throw new Error(msg);
+                });
+            }
             return res.blob();
         })
         .then(function(blob) {

@@ -493,6 +493,11 @@ namespace InvoiceManager.Controllers
             await pdfFile.CopyToAsync(ms);
             var bytes = ms.ToArray();
 
+            if (!InvoiceManager.Services.Providers.Gdt.GdtPortalProvider.IsValidPdfSignature(bytes))
+            {
+                return Json(new { success = false, message = "Tệp tải lên không đúng định dạng PDF hợp lệ (thiếu chữ ký %PDF-)." });
+            }
+
             await _invoiceFileService.SaveSingleFileAsync(
                 id,
                 taxAccountId.Value,
@@ -613,6 +618,83 @@ namespace InvoiceManager.Controllers
             await _auditLog.LogActionAsync("Xóa hóa đơn hàng loạt", $"{invoices.Count} hóa đơn", $"Đã xóa {invoices.Count} hóa đơn được chọn", taxAccountId.Value);
 
             return Json(new { success = true, message = $"Đã xóa thành công {invoices.Count} hóa đơn đã chọn." });
+        }
+
+        [HttpPost]
+        [Authorize(Roles = "Admin,Accountant")]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> DeleteAll([FromBody] DeleteAllInvoicesRequest? req)
+        {
+            var taxAccountId = await _taxAccountContext.GetCurrentTaxAccountIdAsync();
+            if (!taxAccountId.HasValue) return Json(new { success = false, message = "Chưa chọn tài khoản thuế." });
+
+            var scope = (req?.Scope ?? "all").Trim();
+            var invoiceType = (req?.InvoiceType ?? string.Empty).Trim();
+
+            var query = _db.Invoices
+                .Include(i => i.Details)
+                .Include(i => i.Files)
+                .Where(i => i.TaxAccountId == taxAccountId.Value);
+
+            string scopeLabel = "toàn bộ hóa đơn (Mua vào & Bán ra)";
+            if (string.Equals(scope, "currentType", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(invoiceType))
+            {
+                if (string.Equals(invoiceType, "BanRa", StringComparison.OrdinalIgnoreCase))
+                {
+                    query = query.Where(i => i.InvoiceType == "BanRa");
+                    scopeLabel = "toàn bộ hóa đơn Bán ra";
+                }
+                else
+                {
+                    query = query.Where(i => i.InvoiceType != "BanRa");
+                    scopeLabel = "toàn bộ hóa đơn Mua vào";
+                }
+            }
+
+            var invoices = await query.ToListAsync();
+            if (!invoices.Any())
+            {
+                return Json(new { success = true, deletedCount = 0, message = $"Không có hóa đơn nào trong phạm vi {scopeLabel}." });
+            }
+
+            foreach (var invoice in invoices)
+            {
+                if (!string.IsNullOrEmpty(invoice.RawXmlPath) && System.IO.File.Exists(invoice.RawXmlPath))
+                {
+                    try { System.IO.File.Delete(invoice.RawXmlPath); } catch { }
+                }
+                if (!string.IsNullOrEmpty(invoice.RawPdfPath) && System.IO.File.Exists(invoice.RawPdfPath))
+                {
+                    try { System.IO.File.Delete(invoice.RawPdfPath); } catch { }
+                }
+                if (invoice.Files != null)
+                {
+                    foreach (var f in invoice.Files)
+                    {
+                        if (!string.IsNullOrEmpty(f.FilePath) && System.IO.File.Exists(f.FilePath))
+                        {
+                            try { System.IO.File.Delete(f.FilePath); } catch { }
+                        }
+                    }
+                }
+            }
+
+            int deletedCount = invoices.Count;
+            _db.Invoices.RemoveRange(invoices);
+            await _db.SaveChangesAsync();
+
+            await _auditLog.LogActionAsync(
+                "Xóa toàn bộ hóa đơn",
+                $"{deletedCount} hóa đơn",
+                $"Đã xóa {scopeLabel} ({deletedCount} hóa đơn cùng tệp gốc XML/PDF)",
+                taxAccountId.Value);
+
+            return Json(new
+            {
+                success = true,
+                deletedCount,
+                message = $"Đã xóa thành công {deletedCount} hóa đơn ({scopeLabel})."
+            });
         }
 
         private void SetupDateRange(InvoiceFilterViewModel filter)
@@ -1238,8 +1320,13 @@ namespace InvoiceManager.Controllers
         }
 
         [HttpPost]
-        public async Task<IActionResult> ExportSupplierRiskExcel([FromBody] SupplierRiskExportRequest req)
+        public async Task<IActionResult> ExportSupplierRiskExcel([FromBody] SupplierRiskExportRequest? req)
         {
+            if (req == null)
+            {
+                return BadRequest(new { success = false, message = "Dữ liệu xuất Excel không hợp lệ hoặc bị trống." });
+            }
+
             var taxAccountId = await _taxAccountContext.GetCurrentTaxAccountIdAsync();
             var taxAccount = await _taxAccountContext.GetCurrentTaxAccountAsync();
 
@@ -1257,8 +1344,18 @@ namespace InvoiceManager.Controllers
             ws.Cell(4, 1).Style.Alignment.Horizontal = ClosedXML.Excel.XLAlignmentHorizontalValues.Center;
             ws.Range(4, 1, 4, 8).Merge();
 
-            var fromStr = req.FromDate?.ToString("dd/MM/yyyy") ?? "Tất cả";
-            var toStr = req.ToDate?.ToString("dd/MM/yyyy") ?? "Tất cả";
+            static string FormatFlexibleDateLabel(string? raw)
+            {
+                if (string.IsNullOrWhiteSpace(raw)) return "Tất cả";
+                if (DateTime.TryParseExact(raw.Trim(), new[] { "dd/MM/yyyy", "d/M/yyyy", "yyyy-MM-dd" }, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var dt))
+                {
+                    return dt.ToString("dd/MM/yyyy");
+                }
+                return raw.Trim();
+            }
+
+            var fromStr = FormatFlexibleDateLabel(req.FromDate);
+            var toStr = FormatFlexibleDateLabel(req.ToDate);
             ws.Cell(5, 1).Value = $"Khoảng thời gian kiểm tra: {fromStr} đến {toStr} | Ngày lập báo cáo: {DateTime.Now:dd/MM/yyyy HH:mm}";
             ws.Cell(5, 1).Style.Font.Italic = true;
             ws.Cell(5, 1).Style.Alignment.Horizontal = ClosedXML.Excel.XLAlignmentHorizontalValues.Center;
@@ -1323,11 +1420,15 @@ namespace InvoiceManager.Controllers
                 row++;
             }
 
-            ws.Columns().AdjustToContents();
+            try { ws.Columns().AdjustToContents(); } catch { }
             ws.Column(1).Width = 6;
             ws.Column(2).Width = 16;
             ws.Column(3).Width = 35;
-            ws.Column(4).Width = 30;
+            ws.Column(4).Width = 32;
+            ws.Column(5).Width = 16;
+            ws.Column(6).Width = 20;
+            ws.Column(7).Width = 28;
+            ws.Column(8).Width = 32;
 
             using var ms = new MemoryStream();
             workbook.SaveAs(ms);

@@ -147,14 +147,45 @@ namespace InvoiceManager.Jobs
                 // 2. Lưu / Cập nhật cấu hình RemoteConnection
                 await RecordConnectionStatusAsync(taxAccountId, providerName, cred.Username, true, "Đang đồng bộ...", cred.Password, rememberPassword);
 
-                // 3. Quét danh sách hóa đơn
-                _jobTracker.AddLog(jobId, $"Bắt đầu quét hóa đơn từ ngày {req.FromDate:dd/MM/yyyy} đến {req.ToDate:dd/MM/yyyy} (Loại: {req.InvoiceType})...");
-                _jobTracker.UpdateProgress(jobId, 35, $"Đang quét hóa đơn Cổng Thuế ({req.FromDate:dd/MM/yyyy} - {req.ToDate:dd/MM/yyyy})...");
+                // 3. Quét danh sách hóa đơn (cả HĐ thông thường và HĐ Máy tính tiền, tự động chia theo tháng dương lịch + retry HTTP 429)
+                _jobTracker.AddLog(jobId, $"Bắt đầu quét hóa đơn từ ngày {req.FromDate:dd/MM/yyyy} đến {req.ToDate:dd/MM/yyyy} (Loại: {req.InvoiceType}, Nhóm: {req.CategoryType})...");
+                _jobTracker.UpdateProgress(jobId, 25, $"Đang quét hóa đơn Cổng Thuế ({req.FromDate:dd/MM/yyyy} - {req.ToDate:dd/MM/yyyy})...");
+
+                var gdtProvider = provider as InvoiceManager.Services.Providers.Gdt.GdtPortalProvider;
+                if (gdtProvider != null)
+                {
+                    gdtProvider.OnFetchProgress = (done, totalSteps, msg) =>
+                    {
+                        int pct = totalSteps > 0 ? 25 + (int)((double)done / totalSteps * 20) : 30;
+                        if (pct > 45) pct = 45;
+                        _jobTracker.UpdateProgress(jobId, pct, msg);
+                    };
+                }
 
                 var remoteInvoices = new List<RemoteInvoice>();
-                await foreach (var inv in provider.FetchInvoicesAsync(req, loginResult.Token, ct))
+                try
                 {
-                    remoteInvoices.Add(inv);
+                    await foreach (var inv in provider.FetchInvoicesAsync(req, loginResult.Token, ct))
+                    {
+                        remoteInvoices.Add(inv);
+                    }
+                }
+                finally
+                {
+                    if (gdtProvider != null)
+                    {
+                        gdtProvider.OnFetchProgress = null;
+                    }
+                }
+
+                var failedScanChunks = gdtProvider?.LastFetchFailedChunks?.ToList() ?? new List<string>();
+                if (failedScanChunks.Count > 0)
+                {
+                    foreach (var fc in failedScanChunks)
+                    {
+                        _jobTracker.AddLog(jobId, $"⚠️ Cảnh báo bỏ sót kỳ quét: {fc}");
+                        _jobTracker.AddError(jobId, $"Chưa quét được: {fc}");
+                    }
                 }
 
                 // Lọc theo loại hóa đơn (Máy tính tiền / Trừ máy tính tiền)
@@ -270,13 +301,13 @@ namespace InvoiceManager.Jobs
 
                     if (existingDict.TryGetValue(key, out var existingItem))
                     {
-                        if (existingItem.FilesCount > 0 && existingItem.HasXml && existingItem.HasVendorPdf)
+                        if (existingItem.FilesCount > 0 && existingItem.HasXml && existingItem.HasPdf)
                         {
                             duplicateCount++;
                         }
                         else
                         {
-                            // Hóa đơn đã tồn tại nhưng chưa có file PDF mẫu gốc của nhà cung cấp hoặc thiếu file -> cần tải bổ sung file gốc
+                            // Hóa đơn đã tồn tại nhưng chưa có đầy đủ tệp XML/PDF gốc -> cần tải bổ sung
                             toProcessInvoices.Add((inv, true, existingItem.Id));
                         }
                     }
@@ -296,7 +327,10 @@ namespace InvoiceManager.Jobs
                         totalFound: total, success: successCount, duplicate: duplicateCount, failed: failedCount);
                 }
 
-                // 5. Tải song song tối ưu với giới hạn đồng thời để tránh quá tải Cổng Thuế
+                // 5. Giai đoạn 1: Tải gói XML từ Cổng Thuế kiểm soát nhịp (2 luồng kết hợp pacing chống 429) và lưu ngay vào CSDL
+                // Giai đoạn 2: Tải ngầm PDF bản thể hiện gốc từ cổng nhà cung cấp (8 luồng song song) ngay sau khi hoàn tất Stage 1
+                var vendorPdfPrefetchQueue = new System.Collections.Concurrent.ConcurrentBag<(int InvoiceId, int TaxAccountId, string Symbol, string Number, byte[]? XmlBytes, byte[]? ZipBytes)>();
+
                 if (toProcessInvoices.Any())
                 {
                     using var semaphore = new SemaphoreSlim(2, 2);
@@ -315,7 +349,9 @@ namespace InvoiceManager.Jobs
                             DownloadInvoiceResult? dlResult = null;
                             try
                             {
-                                dlResult = await provider.DownloadAllInvoiceFilesAsync(inv, loginResult.Token, ct);
+                                dlResult = gdtProvider != null
+                                    ? await gdtProvider.DownloadAllInvoiceFilesAsync(inv, loginResult.Token, includePdf: false, ct)
+                                    : await provider.DownloadAllInvoiceFilesAsync(inv, loginResult.Token, ct);
                             }
                             catch (Exception exDl)
                             {
@@ -415,17 +451,10 @@ namespace InvoiceManager.Jobs
                                     }
                                 }
 
-                                // Đảm bảo luôn có tệp PDF hợp lệ sẵn sàng trên đĩa để xem ngay không cần đăng nhập lại
-                                if (dlResult?.PdfFile == null)
+                                // Đưa vào hàng đợi tải ngầm PDF gốc nhà cung cấp (8 luồng song song) để không làm chậm tiến trình đồng bộ
+                                if (dlResult?.PdfFile == null && (dlResult?.XmlFile?.Content?.Length > 0 || dlResult?.ZipFile?.Content?.Length > 0))
                                 {
-                                    try
-                                    {
-                                        await scopedFileService.GetOrFetchOriginalPdfAsync(existingId, taxAccountId, loginResult.Token, ct);
-                                    }
-                                    catch (Exception exEnsurePdf)
-                                    {
-                                        _logger.LogWarning(exEnsurePdf, "Không thể đảm bảo cache PDF cho HĐ đã có {Symbol}-{Number}", inv.InvoiceSymbol, inv.InvoiceNumber);
-                                    }
+                                    vendorPdfPrefetchQueue.Add((existingId, taxAccountId, inv.InvoiceSymbol ?? string.Empty, inv.InvoiceNumber ?? string.Empty, dlResult?.XmlFile?.Content, dlResult?.ZipFile?.Content));
                                 }
 
                                 lock (lockObj)
@@ -450,7 +479,8 @@ namespace InvoiceManager.Jobs
                                     {
                                         using var xmlStream = new MemoryStream(xmlBytes);
                                         var fileName = $"Remote_{inv.InvoiceSymbol}_{inv.InvoiceNumber}.xml";
-                                        var importResult = await scopedImport.ImportXmlAsync(xmlStream, fileName, taxAccountId, inv.InvoiceType, userId, null, pdfBytes);
+                                        // Không ghi trùng PDF ở bước này vì SaveDownloadedFilesAsync bên dưới sẽ lưu toàn bộ tệp (bao gồm Supplier-DirectPdf) 1 lần duy nhất
+                                        var importResult = await scopedImport.ImportXmlAsync(xmlStream, fileName, taxAccountId, inv.InvoiceType, userId, null, null, skipAutoVendorPdfFetch: true);
                                         if (importResult.SuccessCount > 0 || importResult.SkippedDuplicateCount > 0)
                                         {
                                             isImported = true;
@@ -499,17 +529,10 @@ namespace InvoiceManager.Jobs
                                         }
                                     }
 
-                                    // Đảm bảo hóa đơn vừa lấy vào hệ thống luôn có ngay tệp PDF hợp lệ trên đĩa
-                                    if (dlResult?.PdfFile == null)
+                                    // Đưa vào hàng đợi tải ngầm PDF gốc nhà cung cấp (8 luồng song song) thay vì chặn tiến trình đồng bộ
+                                    if (dlResult?.PdfFile == null && (dlResult?.XmlFile?.Content?.Length > 0 || dlResult?.ZipFile?.Content?.Length > 0))
                                     {
-                                        try
-                                        {
-                                            await scopedFileService.GetOrFetchOriginalPdfAsync(targetInvId, taxAccountId, loginResult.Token, ct);
-                                        }
-                                        catch (Exception exEnsurePdf)
-                                        {
-                                            _logger.LogWarning(exEnsurePdf, "Không thể đảm bảo cache PDF cho HĐ mới {Symbol}-{Number}", inv.InvoiceSymbol, inv.InvoiceNumber);
-                                        }
+                                        vendorPdfPrefetchQueue.Add((targetInvId, taxAccountId, inv.InvoiceSymbol ?? string.Empty, inv.InvoiceNumber ?? string.Empty, dlResult?.XmlFile?.Content, dlResult?.ZipFile?.Content));
                                     }
                                 }
 
@@ -552,11 +575,21 @@ namespace InvoiceManager.Jobs
                     await Task.WhenAll(tasks);
                 }
 
-                // 6. Kết thúc thành công
-                var summaryMsg = $"Hoàn tất: {newCount} mới, {updatedCount} cập nhật, {duplicateCount} đã đủ file. Tải thành công {filesDownloadedCount} tệp gốc ({missingFilesCount} HĐ không có tệp trên Cổng Thuế), {failedCount} lỗi.";
+                // 6. Kết thúc thành công ngay khi đã tải xong toàn bộ XML & dữ liệu hóa đơn (không bắt người dùng chờ render PDF ngoài)
+                var scanWarningSuffix = failedScanChunks.Count > 0
+                    ? $" ⚠️ Cảnh báo: Còn {failedScanChunks.Count} kỳ chưa quét được do Cổng Thuế gián đoạn ({string.Join("; ", failedScanChunks.Take(3))}). Vui lòng bấm Đồng bộ lại để quét bù."
+                    : string.Empty;
+                var summaryMsg = $"Hoàn tất: {newCount} mới, {updatedCount} cập nhật, {duplicateCount} đã đủ file. Tải thành công {filesDownloadedCount} tệp gốc ({missingFilesCount} HĐ không có tệp trên Cổng Thuế), {failedCount} lỗi.{scanWarningSuffix}";
                 _jobTracker.UpdateStats(jobId, newCount, updatedCount, filesDownloadedCount, filesFailedCount, missingFilesCount);
                 _jobTracker.UpdateProgress(jobId, 100, summaryMsg, totalFound: total, success: successCount, duplicate: duplicateCount, failed: failedCount);
                 _jobTracker.CompleteJob(jobId, summaryMsg);
+
+                // Khởi chạy tải ngầm toàn bộ PDF gốc của nhà cung cấp (8 luồng song song) ở hậu trường
+                if (!vendorPdfPrefetchQueue.IsEmpty)
+                {
+                    var itemsToPrefetch = vendorPdfPrefetchQueue.ToList();
+                    _ = Task.Run(() => PrefetchVendorPdfsInBackgroundAsync(itemsToPrefetch));
+                }
 
                 await RecordConnectionStatusAsync(taxAccountId, providerName, cred.Username, true, summaryMsg, cred.Password, rememberPassword);
                 await _auditLogService.LogActionAsync("RemoteSync_Complete", providerName, summaryMsg, taxAccountId);
@@ -568,8 +601,8 @@ namespace InvoiceManager.Jobs
                         TaxAccountId = taxAccountId,
                         SyncedAt = DateTime.Now,
                         NewInvoiceCount = total,
-                        Status = (failedCount == 0 && filesFailedCount == 0) ? "Thành công" : "Cảnh báo",
-                        ErrorMessage = summaryMsg,
+                        Status = (failedCount == 0 && filesFailedCount == 0 && failedScanChunks.Count == 0) ? "Thành công" : "Cảnh báo",
+                        ErrorMessage = summaryMsg.Length > 950 ? summaryMsg.Substring(0, 950) : summaryMsg,
                         SyncType = $"{req.FromDate:dd/MM/yyyy} - {req.ToDate:dd/MM/yyyy}"
                     });
                     await _db.SaveChangesAsync(CancellationToken.None);
@@ -849,6 +882,69 @@ namespace InvoiceManager.Jobs
             {
                 _logger.LogWarning(ex, "Không thể cập nhật trạng thái RemoteConnection vào database.");
             }
+        }
+
+        private async Task PrefetchVendorPdfsInBackgroundAsync(
+            List<(int InvoiceId, int TaxAccountId, string Symbol, string Number, byte[]? XmlBytes, byte[]? ZipBytes)> items)
+        {
+            if (items == null || items.Count == 0) return;
+
+            using var vendorSem = new SemaphoreSlim(8, 8);
+            var tasks = items.Select(async it =>
+            {
+                await vendorSem.WaitAsync();
+                try
+                {
+                    byte[]? pdfBytes = null;
+                    string source = "Supplier-DirectPdf";
+                    string fileName = $"HD_{it.Symbol}_{it.Number}_GocNCC.pdf";
+
+                    if (it.XmlBytes != null && it.XmlBytes.Length > 0)
+                    {
+                        var vPdf = await InvoiceManager.Services.Providers.Gdt.GdtPortalProvider.TryDownloadVendorPdfFromXmlAsync(it.XmlBytes, CancellationToken.None);
+                        if (vPdf != null && InvoiceManager.Services.Providers.Gdt.GdtPortalProvider.IsValidPdfSignature(vPdf) && vPdf.Length > 3500)
+                        {
+                            pdfBytes = vPdf;
+                        }
+                    }
+
+                    if (pdfBytes == null && it.ZipBytes != null && it.ZipBytes.Length > 0)
+                    {
+                        var gdtPdf = await InvoiceManager.Services.Providers.Gdt.GdtPortalProvider.TryRenderOfficialGdtZipPackageToPdfAsync(it.ZipBytes, CancellationToken.None);
+                        if (gdtPdf != null && InvoiceManager.Services.Providers.Gdt.GdtPortalProvider.IsValidPdfSignature(gdtPdf))
+                        {
+                            pdfBytes = gdtPdf;
+                            source = "GDT-OfficialPackagePdf";
+                            fileName = $"GDT_{it.Symbol}_{it.Number}.pdf";
+                        }
+                    }
+
+                    if (pdfBytes != null)
+                    {
+                        using var scope = _scopeFactory.CreateScope();
+                        var fileService = scope.ServiceProvider.GetRequiredService<IInvoiceFileService>();
+                        await fileService.SaveSingleFileAsync(
+                            it.InvoiceId,
+                            it.TaxAccountId,
+                            fileName,
+                            ".pdf",
+                            "application/pdf",
+                            pdfBytes,
+                            source,
+                            CancellationToken.None);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "Lỗi tải ngầm PDF gốc cho HĐ {Symbol}-{Number}", it.Symbol, it.Number);
+                }
+                finally
+                {
+                    vendorSem.Release();
+                }
+            });
+
+            await Task.WhenAll(tasks);
         }
     }
 }

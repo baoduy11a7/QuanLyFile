@@ -354,10 +354,22 @@ namespace InvoiceManager.Tests
             Assert.Equal(100000, wsBkMv.Cell(9, 9).GetDouble());
             Assert.Equal("10%", wsBkMv.Cell(9, 10).GetString());
 
-            // Kiểm tra 44 cột trên sheet "Chi tiet mua vao" và "Chi tiet ban ra"
+            // Kiểm tra thông tin đơn vị (A1, A2, A4, A5) và 44 cột trên cả 2 sheet "Chi tiet mua vao" và "Chi tiet ban ra"
             var wsCtMv = wb.Worksheet("Chi tiet mua vao");
-            Assert.Equal("Mẫu số HD", wsCtMv.Cell(3, 1).GetString());
-            Assert.Equal("Ngày CQT ký số", wsCtMv.Cell(3, 44).GetString());
+            Assert.Contains("TRUNG DŨNG", wsCtMv.Cell("A1").GetString());
+            Assert.Contains("0313407026", wsCtMv.Cell("A2").GetString());
+            Assert.Contains("BẢNG KÊ CHI TIẾT", wsCtMv.Cell("A4").GetString());
+            Assert.Contains("Kỳ kê khai:", wsCtMv.Cell("A5").GetString());
+            Assert.Equal("Mẫu số HD", wsCtMv.Cell(7, 1).GetString());
+            Assert.Equal("Ngày CQT ký số", wsCtMv.Cell(7, 44).GetString());
+
+            var wsCtBr = wb.Worksheet("Chi tiet ban ra");
+            Assert.Contains("TRUNG DŨNG", wsCtBr.Cell("A1").GetString());
+            Assert.Contains("0313407026", wsCtBr.Cell("A2").GetString());
+            Assert.Contains("BẢNG KÊ CHI TIẾT", wsCtBr.Cell("A4").GetString());
+            Assert.Contains("Kỳ kê khai:", wsCtBr.Cell("A5").GetString());
+            Assert.Equal("Mẫu số HD", wsCtBr.Cell(7, 1).GetString());
+            Assert.Equal("Ngày CQT ký số", wsCtBr.Cell(7, 44).GetString());
         }
     }
 }

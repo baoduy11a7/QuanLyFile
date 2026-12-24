@@ -55,9 +55,26 @@ namespace InvoiceManager.Controllers
             _logger = logger;
         }
 
+        private void NormalizeFilterDates(InvoiceFilterViewModel filter)
+        {
+            if (Request?.Query == null) return;
+
+            if (Request.Query.TryGetValue("FromDate", out var qFrom) && !string.IsNullOrWhiteSpace(qFrom))
+            {
+                var parsed = ParseFlexibleDate(qFrom.ToString());
+                if (parsed.HasValue) filter.FromDate = parsed.Value;
+            }
+            if (Request.Query.TryGetValue("ToDate", out var qTo) && !string.IsNullOrWhiteSpace(qTo))
+            {
+                var parsed = ParseFlexibleDate(qTo.ToString());
+                if (parsed.HasValue) filter.ToDate = parsed.Value;
+            }
+        }
+
         [HttpGet]
         public async Task<IActionResult> ExcelDetailed(InvoiceFilterViewModel filter)
         {
+            NormalizeFilterDates(filter);
             var taxAccountId = await _taxAccountContext.GetCurrentTaxAccountIdAsync();
             var taxAccount = await _taxAccountContext.GetCurrentTaxAccountAsync();
             if (!taxAccountId.HasValue) return BadRequest("Chưa chọn tài khoản thuế.");
@@ -89,6 +106,7 @@ namespace InvoiceManager.Controllers
         [HttpGet]
         public async Task<IActionResult> ExcelSummary(InvoiceFilterViewModel filter)
         {
+            NormalizeFilterDates(filter);
             var taxAccountId = await _taxAccountContext.GetCurrentTaxAccountIdAsync();
             var taxAccount = await _taxAccountContext.GetCurrentTaxAccountAsync();
             if (!taxAccountId.HasValue) return BadRequest("Chưa chọn tài khoản thuế.");
@@ -120,6 +138,7 @@ namespace InvoiceManager.Controllers
         [HttpGet]
         public async Task<IActionResult> ExcelFullMuaVao(InvoiceFilterViewModel filter)
         {
+            NormalizeFilterDates(filter);
             var taxAccountId = await _taxAccountContext.GetCurrentTaxAccountIdAsync();
             var taxAccount = await _taxAccountContext.GetCurrentTaxAccountAsync();
             if (!taxAccountId.HasValue) return BadRequest("Chưa chọn tài khoản thuế.");
@@ -150,6 +169,7 @@ namespace InvoiceManager.Controllers
         [HttpGet]
         public async Task<IActionResult> ExcelFullBanRa(InvoiceFilterViewModel filter)
         {
+            NormalizeFilterDates(filter);
             var taxAccountId = await _taxAccountContext.GetCurrentTaxAccountIdAsync();
             var taxAccount = await _taxAccountContext.GetCurrentTaxAccountAsync();
             if (!taxAccountId.HasValue) return BadRequest("Chưa chọn tài khoản thuế.");
@@ -174,38 +194,6 @@ namespace InvoiceManager.Controllers
                 taxAccountId.Value);
 
             string fileName = $"BaoCao_ChiTiet_BanRa_DayDu_{taxAccount?.TaxCode}_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx";
-            return File(fileBytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
-        }
-
-        [HttpGet]
-        public async Task<IActionResult> ExcelSmartPro(InvoiceFilterViewModel filter)
-        {
-            var taxAccountId = await _taxAccountContext.GetCurrentTaxAccountIdAsync();
-            var taxAccount = await _taxAccountContext.GetCurrentTaxAccountAsync();
-            if (!taxAccountId.HasValue) return BadRequest("Chưa chọn tài khoản thuế.");
-
-            var query = _db.Invoices
-                .AsNoTracking()
-                .Include(i => i.Details)
-                .Where(i => i.TaxAccountId == taxAccountId.Value);
-
-            if (filter.FromDate.HasValue)
-                query = query.Where(i => i.IssueDate >= filter.FromDate.Value.Date);
-            if (filter.ToDate.HasValue)
-                query = query.Where(i => i.IssueDate <= filter.ToDate.Value.Date.AddDays(1).AddTicks(-1));
-
-            var invoices = await query.ToListAsync();
-
-            string title = $"SỔ KẾ TOÁN SMART PRO (KTSC)";
-            var fileBytes = await _exportService.ExportSmartProExcelAsync(invoices, taxAccount, title);
-
-            await _auditLog.LogActionAsync(
-                "Xuất Excel Smart Pro (KTSC)", 
-                $"{invoices.Count} hóa đơn", 
-                $"Tổng tiền: {invoices.Sum(i => i.TotalAmount):N0} đ", 
-                taxAccountId.Value);
-
-            string fileName = $"Smart_KTSC_{taxAccount?.TaxCode}_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx";
             return File(fileBytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
         }
 
@@ -261,12 +249,7 @@ namespace InvoiceManager.Controllers
             string taxCode = taxAccount?.TaxCode ?? "DN";
             string ts = DateTime.Now.ToString("yyyyMMdd_HHmmss");
 
-            if (string.Equals(invoiceType, "SmartPro", StringComparison.OrdinalIgnoreCase))
-            {
-                excelBytes = await _exportService.ExportSmartProExcelAsync(invoices, taxAccount, "SỔ KẾ TOÁN SMART PRO (KTSC)");
-                excelFileName = $"Smart_KTSC_{taxCode}_{ts}.xlsx";
-            }
-            else if (string.Equals(invoiceType, "MuaVao", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(invoiceType, "MuaVao", StringComparison.OrdinalIgnoreCase))
             {
                 excelBytes = await _exportService.ExportFullDetailExcelAsync(invoices, taxAccount, false, parsedFrom, parsedTo);
                 excelFileName = $"BangKe_ChiTiet_MuaVao_{taxCode}_{ts}.xlsx";
@@ -803,6 +786,7 @@ namespace InvoiceManager.Controllers
 
         private IQueryable<Invoice> GetFilteredInvoicesQuery(InvoiceFilterViewModel filter, int taxAccountId)
         {
+            NormalizeFilterDates(filter);
             var query = _db.Invoices
                 .AsNoTracking()
                 .Include(i => i.Details)

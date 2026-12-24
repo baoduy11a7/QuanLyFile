@@ -161,9 +161,20 @@ builder.Services.AddCors(options =>
     });
 });
 
-// Cấu hình Cổng Tổng cục Thuế & IHttpClientFactory (Tối ưu phản hồi nhanh, không retry trễ trên mã 500)
+// Cấu hình Cổng Tổng cục Thuế & IHttpClientFactory (Tối ưu ổn định với tường lửa F5 WAF của GDT, tránh lỗi ResponseEnded)
 builder.Services.Configure<GdtPortalOptions>(builder.Configuration.GetSection(GdtPortalOptions.SectionName));
-builder.Services.AddHttpClient(GdtPortalProvider.ClientName);
+builder.Services.AddHttpClient(GdtPortalProvider.ClientName)
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromSeconds(45),
+        PooledConnectionIdleTimeout = TimeSpan.FromSeconds(20),
+        MaxConnectionsPerServer = 4,
+        AutomaticDecompression = System.Net.DecompressionMethods.GZip | System.Net.DecompressionMethods.Deflate,
+        SslOptions = new System.Net.Security.SslClientAuthenticationOptions
+        {
+            RemoteCertificateValidationCallback = (_, _, _, _) => true
+        }
+    });
 
 // Tra cứu thông tin doanh nghiệp từ Mã số thuế
 builder.Services.AddHttpClient(TaxCodeLookupService.ClientName)
@@ -199,7 +210,7 @@ else
         {
             CommandBatchMaxTimeout = TimeSpan.FromMinutes(5),
             SlidingInvisibilityTimeout = TimeSpan.FromMinutes(5),
-            QueuePollInterval = TimeSpan.FromSeconds(15),
+            QueuePollInterval = TimeSpan.FromSeconds(2),
             UseRecommendedIsolationLevel = true,
             DisableGlobalLocks = true
         }));

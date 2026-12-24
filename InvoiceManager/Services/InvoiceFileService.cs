@@ -85,6 +85,12 @@ namespace InvoiceManager.Services
                 var existing = invoice.Files.FirstOrDefault(f => f.Sha256Hash == hash);
                 if (existing != null && File.Exists(existing.FilePath))
                 {
+                    if (string.Equals(dlFile.Source, "Supplier-DirectPdf", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(existing.Source, "Supplier-DirectPdf", StringComparison.OrdinalIgnoreCase))
+                    {
+                        existing.Source = "Supplier-DirectPdf";
+                        invoice.RawPdfPath = existing.FilePath;
+                    }
                     savedFiles.Add(existing);
                     continue;
                 }

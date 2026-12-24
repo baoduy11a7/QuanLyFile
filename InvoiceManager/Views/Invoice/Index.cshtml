@@ -608,16 +608,6 @@
 
                     </li>
 
-                    <li>
-
-                        <button type="button" class="dropdown-item py-2 fw-semibold" style="color: #0284c7;" onclick="triggerExport('ExcelSmartPro')">
-
-                            <i class="bi bi-file-earmark-spreadsheet-fill me-2" style="color: #0284c7;"></i> Xuất Excel Smart Pro
-
-                        </button>
-
-                    </li>
-
                     <li><hr class="dropdown-divider"></li>
 
                     <li>
@@ -1057,6 +1047,13 @@
                     <i class="bi bi-trash me-1"></i> Xóa đã chọn (<span id="selectedCount">0</span>)
 
                 </button>
+
+                @if (User.IsInRole("Admin") || User.IsInRole("Accountant"))
+                {
+                    <button type="button" class="btn btn-danger btn-sm fw-semibold" id="btnDeleteAllInvoices" onclick="openDeleteAllInvoicesModal()" title="Xóa toàn bộ hóa đơn của công ty hiện tại">
+                        <i class="bi bi-trash3-fill me-1"></i> Xóa toàn bộ hóa đơn
+                    </button>
+                }
 
                 <button type="button" class="btn btn-primary btn-sm fw-semibold" id="btnBatchDownloadOriginal" onclick="triggerBatchOriginalDownload()" title="Tải hàng loạt file PDF và XML gốc từ Tổng cục Thuế">
 
@@ -1731,7 +1728,6 @@
                     <option value="ALL">Tất cả hóa đơn</option>
                     <option value="MuaVao">Hóa đơn điện tử mua vào</option>
                     <option value="BanRa">Hóa đơn điện tử bán ra</option>
-                    <option value="SmartPro">Sổ kế toán Smart Pro (KTSC)</option>
                 </select>
             </div>
 
@@ -1799,14 +1795,34 @@
 </div>
 
 <!-- Modal Xem PDF Gốc Hóa Đơn Điện Tử -->
+<style>
+    #invoiceModal .invoice-viewer-dialog {
+        width: 96vw;
+        max-width: 1420px;
+        height: 94vh;
+        max-height: 94vh;
+        margin: 3vh auto;
+    }
+    #invoiceModal .invoice-viewer-dialog.modal-fullscreen {
+        width: 100vw !important;
+        max-width: 100vw !important;
+        height: 100vh !important;
+        max-height: 100vh !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+    #invoiceModal .invoice-viewer-dialog.modal-fullscreen .modal-content {
+        border-radius: 0 !important;
+    }
+</style>
 
 <div class="modal fade overflow-hidden" id="invoiceModal" tabindex="-1" aria-labelledby="invoiceModalLabel" aria-hidden="true">
 
-    <div class="modal-dialog modal-dialog-centered my-0" style="height: 92vh; max-height: 92vh; padding: 6px; max-width: 960px; width: 92%;">
+    <div class="modal-dialog invoice-viewer-dialog">
 
-        <div class="modal-content h-100 overflow-hidden d-flex flex-column shadow-lg border-0 rounded-4">
+        <div class="modal-content h-100 overflow-hidden d-flex flex-column shadow-lg border-0 rounded-3">
 
-            <div class="modal-header bg-light d-flex justify-content-between align-items-center py-2 px-3 flex-shrink-0 border-bottom">
+            <div class="modal-header bg-light d-flex justify-content-between align-items-center py-1.5 px-3 flex-shrink-0 border-bottom">
 
                 <div class="d-flex align-items-center gap-2">
 
@@ -1816,7 +1832,7 @@
 
                     </h5>
 
-                    <button type="button" class="btn btn-outline-secondary btn-sm py-1 px-2" id="btnToggleInvoiceModalFullscreen" onclick="toggleInvoiceModalFullscreen()" title="Bật/Tắt chế độ toàn màn hình">
+                    <button type="button" class="btn btn-outline-secondary btn-sm py-0.5 px-2" id="btnToggleInvoiceModalFullscreen" onclick="toggleInvoiceModalFullscreen()" title="Bật/Tắt chế độ toàn màn hình">
 
                         <i class="bi bi-arrows-fullscreen"></i>
 
@@ -1828,7 +1844,7 @@
 
             </div>
 
-            <div class="modal-body p-0 flex-grow-1 d-flex flex-column" id="invoiceModalBody" style="height: calc(92vh - 105px); min-height: 580px; background: #525659;">
+            <div class="modal-body p-0 flex-grow-1 d-flex flex-column" id="invoiceModalBody" style="min-height: 0; overflow: hidden; background: #2b2d30;">
                 <div class="d-flex justify-content-center align-items-center h-100 py-5">
 
                     <div class="spinner-border text-primary" role="status">
@@ -1841,18 +1857,51 @@
 
             </div>
 
-            <div class="modal-footer bg-light d-flex justify-content-between">
-
-                <div id="invoiceModalFooterActions"></div>
-
-                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Đóng</button>
-
-            </div>
-
         </div>
 
     </div>
 
+</div>
+
+<!-- MODAL XÁC NHẬN XÓA TOÀN BỘ HÓA ĐƠN -->
+<div class="modal fade" id="modalDeleteAllInvoices" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-3">
+            <div class="modal-header bg-danger text-white border-0 py-2.5 px-3">
+                <h6 class="modal-title fw-bold mb-0">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i> Xóa toàn bộ hóa đơn
+                </h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-3">
+                <div class="alert alert-danger py-2 px-3 small mb-3">
+                    <strong>Cảnh báo:</strong> Dữ liệu hóa đơn, chi tiết hàng hóa và toàn bộ tệp gốc (XML/PDF) thuộc phạm vi chọn sẽ bị xóa vĩnh viễn và không thể hoàn tác.
+                </div>
+
+                <div class="mb-2 fw-semibold small text-dark">Chọn phạm vi muốn xóa (chỉ áp dụng cho công ty hiện tại):</div>
+                <div class="form-check border rounded p-2.5 ps-5 mb-2">
+                    <input class="form-check-input" type="radio" name="deleteAllScope" id="deleteScopeCurrentType" value="currentType" checked />
+                    <label class="form-check-label w-100" for="deleteScopeCurrentType">
+                        <div class="fw-semibold text-dark">Chỉ xóa toàn bộ hóa đơn @(isBanRa ? "Bán ra" : "Mua vào")</div>
+                        <small class="text-muted">Giữ nguyên các hóa đơn @(isBanRa ? "Mua vào" : "Bán ra") của công ty.</small>
+                    </label>
+                </div>
+                <div class="form-check border border-danger-subtle rounded p-2.5 ps-5 bg-danger-subtle bg-opacity-10">
+                    <input class="form-check-input" type="radio" name="deleteAllScope" id="deleteScopeAll" value="all" />
+                    <label class="form-check-label w-100" for="deleteScopeAll">
+                        <div class="fw-semibold text-danger">Xóa TẤT CẢ hóa đơn (cả Mua vào &amp; Bán ra)</div>
+                        <small class="text-muted">Làm trống hoàn toàn danh sách hóa đơn của công ty hiện tại.</small>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-footer bg-light border-top py-2 px-3">
+                <button type="button" class="btn btn-secondary btn-sm px-3" data-bs-dismiss="modal">Hủy</button>
+                <button type="button" class="btn btn-danger btn-sm fw-semibold px-3" id="btnConfirmDeleteAllInvoices" onclick="confirmDeleteAllInvoices()">
+                    <i class="bi bi-trash3-fill me-1"></i> Xác nhận xóa toàn bộ
+                </button>
+            </div>
+        </div>
+    </div>
 </div>
 
 
@@ -2506,13 +2555,6 @@
 
             $.get('/Invoice/Detail/' + id, function(html) {
                 $('#invoiceModalBody').html(html);
-                $('#invoiceModalFooterActions').html(
-                    '<div class="d-flex gap-2 flex-wrap">' +
-                        '<a href="/Invoice/ViewHtml/' + id + '" target="_blank" class="btn btn-outline-primary btn-sm fw-semibold"><i class="bi bi-printer me-1"></i> In hóa đơn</a> ' +
-                        '<button type="button" class="btn btn-danger btn-sm fw-semibold" onclick="downloadOriginalPdf(' + id + ')"><i class="bi bi-file-earmark-pdf-fill me-1"></i> Tải PDF gốc</button> ' +
-                        '<a href="/Invoice/DownloadRawXml/' + id + '" target="_blank" class="btn btn-outline-secondary btn-sm"><i class="bi bi-filetype-xml me-1"></i> Xem XML</a>' +
-                    '</div>'
-                );
             }).fail(function() {
 
                 $('#invoiceModalBody').html('<div class="alert alert-danger m-3">Không thể tải thông tin hóa đơn.</div>');
@@ -2637,6 +2679,63 @@
 
             });
 
+        }
+
+        function openDeleteAllInvoicesModal() {
+            var modalEl = document.getElementById('modalDeleteAllInvoices');
+            if (!modalEl) return;
+            var modal = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
+            modal.show();
+        }
+
+        function confirmDeleteAllInvoices() {
+            var scope = $('input[name="deleteAllScope"]:checked').val() || 'currentType';
+            var currentType = '@(isBanRa ? "BanRa" : "MuaVao")';
+            var label = scope === 'all'
+                ? 'TOÀN BỘ hóa đơn (cả Mua vào và Bán ra)'
+                : ('TOÀN BỘ hóa đơn ' + (currentType === 'BanRa' ? 'Bán ra' : 'Mua vào'));
+
+            if (!confirm('XÁC NHẬN LẦN CUỐI: Bạn chắc chắn muốn xóa vĩnh viễn ' + label + ' của công ty hiện tại?')) {
+                return;
+            }
+
+            var btn = document.getElementById('btnConfirmDeleteAllInvoices');
+            var origHtml = btn ? btn.innerHTML : '';
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Đang xóa...';
+            }
+
+            var token = $('input[name="__RequestVerificationToken"]').val() || '';
+            fetch('/Invoice/DeleteAll', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'RequestVerificationToken': token
+                },
+                body: JSON.stringify({
+                    scope: scope,
+                    invoiceType: currentType
+                })
+            })
+            .then(function(r) { return r.json(); })
+            .then(function(res) {
+                if (res && res.success) {
+                    alert(res.message || 'Đã xóa toàn bộ hóa đơn thành công.');
+                    location.reload();
+                } else {
+                    alert((res && res.message) ? res.message : 'Không thể xóa toàn bộ hóa đơn.');
+                }
+            })
+            .catch(function(err) {
+                alert('Lỗi khi xóa toàn bộ hóa đơn: ' + (err.message || err));
+            })
+            .finally(function() {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = origHtml;
+                }
+            });
         }
 
 

@@ -57,5 +57,29 @@ namespace InvoiceManager.Tests
             Assert.Equal(to, chunks[0].Start);
             Assert.Equal(from, chunks[0].End);
         }
+
+        [Fact]
+        public void SplitByCalendarMonth_FullYear2026_NeverExceedsOneCalendarMonth()
+        {
+            var from = new DateTime(2026, 1, 1);
+            var to = new DateTime(2026, 12, 16);
+
+            var chunks = DateRangeSplitter.SplitByCalendarMonth(from, to).ToList();
+
+            Assert.Equal(12, chunks.Count);
+            Assert.Equal((new DateTime(2026, 2, 1), new DateTime(2026, 2, 28)), chunks[1]);
+            Assert.Equal((new DateTime(2026, 4, 1), new DateTime(2026, 4, 30)), chunks[3]);
+            Assert.Equal((new DateTime(2026, 12, 1), new DateTime(2026, 12, 16)), chunks[11]);
+
+            for (int i = 0; i < chunks.Count; i++)
+            {
+                Assert.Equal(chunks[i].Start.Year, chunks[i].End.Year);
+                Assert.Equal(chunks[i].Start.Month, chunks[i].End.Month);
+                if (i > 0)
+                {
+                    Assert.Equal(chunks[i - 1].End.AddDays(1), chunks[i].Start);
+                }
+            }
+        }
     }
 }

@@ -1770,16 +1770,29 @@ namespace InvoiceManager.Services
         {
             ws.ShowGridLines = true;
 
-            if (isBanRa)
-            {
-                for (int i = 1; i <= 31; i++)
-                {
-                    ws.Cell(1, i + 2).Value = i;
-                    ws.Cell(1, i + 2).Style.Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center);
-                }
-            }
+            var (compName, compTaxCode, compAddress) = ResolveCompanyInfo(taxAccount, invoices, isBanRa);
 
-            int startRow = isBanRa ? 2 : 3;
+            // 1. Header thông tin đơn vị & kỳ kê khai đồng bộ với mẫu sheet "bang ke ban ra" / "bang ke mua vao"
+            ws.Cell("A1").Value = $"ĐƠN VỊ: {compName.ToUpper()}";
+            ws.Cell("A1").Style.Font.Bold = true;
+            ws.Cell("A1").Style.Font.FontSize = 10;
+            ws.Range("A1:G1").Merge();
+
+            ws.Cell("A2").Value = $"MÃ SỐ THUẾ: {compTaxCode}  -  ĐỊA CHỈ: {compAddress}";
+            ws.Cell("A2").Style.Font.Italic = true;
+            ws.Cell("A2").Style.Font.FontSize = 9;
+            ws.Range("A2:G2").Merge();
+
+            ws.Cell("A4").Value = sheetTitle.ToUpper();
+            ws.Cell("A4").Style.Font.Bold = true;
+            ws.Cell("A4").Style.Font.FontSize = 14;
+            ws.Cell("A4").Style.Font.FontColor = XLColor.FromHtml("#059669");
+            ws.Range("A4:M4").Merge().Style.Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center);
+
+            ws.Cell("A5").Value = $"Kỳ kê khai: Từ ngày {fromDate:dd/MM/yyyy} đến ngày {toDate:dd/MM/yyyy}  |  Tổng số hóa đơn: {invoices.Count:N0}";
+            ws.Range("A5:M5").Merge().Style.Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center).Font.SetItalic(true).Font.SetFontSize(9);
+
+            int startRow = 7;
             string[] headers = new[]
             {
                 "Mẫu số HD", "Ký hiệu hóa đơn", "Số hóa đơn", "Ngày lập hóa đơn", "Ngày người bán ký số",
@@ -1815,7 +1828,6 @@ namespace InvoiceManager.Services
             ws.Row(startRow).Height = 30;
 
             int r = startRow + 1;
-            var (compName, compTaxCode, compAddress) = ResolveCompanyInfo(taxAccount, invoices, isBanRa);
 
             foreach (var inv in invoices.OrderBy(i => i.IssueDate).ThenBy(i => i.InvoiceNumber))
             {

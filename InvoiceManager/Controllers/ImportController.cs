@@ -748,6 +748,16 @@ namespace InvoiceManager.Controllers
                 {
                     try { System.IO.File.Delete(inv.RawPdfPath); } catch { }
                 }
+                if (inv.Files != null)
+                {
+                    foreach (var f in inv.Files)
+                    {
+                        if (!string.IsNullOrEmpty(f.FilePath) && System.IO.File.Exists(f.FilePath))
+                        {
+                            try { System.IO.File.Delete(f.FilePath); } catch { }
+                        }
+                    }
+                }
             }
 
             if (invoicesToDelete.Count > 0)

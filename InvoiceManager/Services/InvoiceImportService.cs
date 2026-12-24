@@ -39,7 +39,7 @@ namespace InvoiceManager.Services
             _storageRoot = config.GetValue<string>("InvoiceSettings:StorageRootPath") ?? "App_Data/RawFiles";
         }
 
-        public async Task<ImportBatchResult> ImportXmlAsync(Stream xmlStream, string fileName, int taxAccountId, string invoiceType, string? userId, string? rawPdfPath = null, byte[]? rawPdfBytes = null)
+        public async Task<ImportBatchResult> ImportXmlAsync(Stream xmlStream, string fileName, int taxAccountId, string invoiceType, string? userId, string? rawPdfPath = null, byte[]? rawPdfBytes = null, bool skipAutoVendorPdfFetch = false)
         {
             var batchResult = new ImportBatchResult { TotalFiles = 1 };
 
@@ -69,7 +69,7 @@ namespace InvoiceManager.Services
 
                 // 1b. Tự động tải file PDF bản thể hiện gốc từ Nhà cung cấp HĐĐT nếu người dùng chỉ tải lên file XML
                 bool isVendorDirectPdf = false;
-                if (rawPdfBytes == null || rawPdfBytes.Length == 0)
+                if (!skipAutoVendorPdfFetch && (rawPdfBytes == null || rawPdfBytes.Length == 0))
                 {
                     try
                     {
